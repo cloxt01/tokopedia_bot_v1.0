@@ -10,6 +10,7 @@ from product.url_parser import parse_product_url
 from product.catalog import save_product, list_products, get_product, get_product_history, update_product, remove_product, apply_product_snapshot
 from product.monitoring import latest_changes
 from product.priority import rank_products
+from product.variants import inspect_product_variants
 
 DATA_DIR = Path(__file__).resolve().parent / "data"
 
@@ -158,6 +159,44 @@ def run_product_priority(limit=20):
     print("Scoring note         : only available PDP signals are scored; missing values are excluded.")
     print("Price note           : price is shown in catalog but not scored without a market benchmark.")
     return 0
+
+
+def run_product_variants(product_id):
+    product = get_product(DATA_DIR / "products.sqlite3", product_id)
+    if product is None:
+        print("Produk dengan ID {} tidak ditemukan.".format(product_id))
+        return 2
+    report = inspect_product_variants(product)
+    print("PRODUCT VARIANT REPORT #{}".format(product_id))
+    print("Product              : {}".format(product.get("product_name")))
+    print("Status               : {}".format(report["status"]))
+    print("Source               : {}".format(report.get("source") or "NOT_AVAILABLE"))
+    print("Variant status       : {}".format(report["variant_status"]))
+    if report["manual_variants"]:
+        print("Manual catalog variants (not PDP-verified):")
+        for value in report["manual_variants"]:
+            print("  - {}".format(value))
+    if report["groups"]:
+        for group in report["groups"]:
+            print("\\n{} [{}]".format(group["name"], group.get("identifier") or "no identifier"))
+            if not group["options"]:
+                print("  No options returned")
+            for option in group["options"]:
+                print("  - {} | stock: {}".format(
+                    option.get("value") if option.get("value") is not None else "NOT_RETURNED",
+                    option.get("stock") if option.get("stock") is not None else "NOT_RETURNED"
+                ))
+    if report["children"]:
+        print("\\nVARIANT CHILD PRODUCTS")
+        for child in report["children"]:
+            print("  - {} | {} | {} | stock: {}".format(
+                child.get("product_id") or "NO_ID",
+                child.get("name") or "NO_NAME",
+                child.get("price_formatted") or child.get("price") or "PRICE_NOT_RETURNED",
+                child.get("stock") if child.get("stock") is not None else "NOT_RETURNED"
+            ))
+    print("Note                 : {}".format(report["note"]))
+    return 0 if report["status"] in ("VARIANT_DATA_RECEIVED", "NOT_APPLICABLE") else 2
 
 
 def run_product_history(product_id, limit=20):
@@ -358,6 +397,8 @@ def main():
     product_check.add_argument("--file", required=True, help="Local Tokopedia cookie file")
     product_priority = sub.add_parser("product-priority", help="Rank catalog products using explainable PDP signals")
     product_priority.add_argument("--limit", type=int, default=20, help="Maximum ranked products (default: 20)")
+    product_variants = sub.add_parser("product-variants", help="Inspect saved PDP variant groups, options, and child products")
+    product_variants.add_argument("product_id", type=int)
     product_history = sub.add_parser("product-history", help="Show append-only PDP snapshot history")
     product_history.add_argument("product_id", type=int)
     product_history.add_argument("--limit", type=int, default=20)
@@ -401,6 +442,8 @@ def main():
         return run_product_check(args.file, args.product_id)
     elif args.command == "product-priority":
         return run_product_priority(max(0, args.limit))
+    elif args.command == "product-variants":
+        return run_product_variants(args.product_id)
     elif args.command == "product-history":
         return run_product_history(args.product_id, max(0, args.limit))
     elif args.command == "product-changes":
