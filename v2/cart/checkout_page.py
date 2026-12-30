@@ -248,8 +248,8 @@ def _extract_checkout_request_context(data, product):
     return {
         "orders": orders,
         "promo": {
-            "is_user_selected_voucher": False,
-            "attempted_promotion_payment_code": "",
+            "is_user_selected_voucher": promo.get("is_user_selected_voucher"),
+            "attempted_promotion_payment_code": promo.get("attempted_promotion_payment_code") or "",
             "selected_voucher_meta": vouchers,
         },
         "bonus": {"is_bonus": False},
