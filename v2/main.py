@@ -41,7 +41,7 @@ def run_cookie_api(path, url):
          "TOKOPEDIA PRODUCT CHECK")
     metadata = report.get("product_metadata")
     if isinstance(metadata, dict):
-        print("\\nPRODUCT METADATA")
+        print("\nPRODUCT METADATA")
         fields = (
             ("Product", "product_name"), ("Product ID", "product_id"),
             ("Shop", "shop_name"), ("Shop ID", "shop_id"),
@@ -69,7 +69,7 @@ def run_cookie_api(path, url):
             for item in metadata["component_diagnostics"]:
                 print("  - {} [{}] fields={}".format(
                     item.get("component"), item.get("type"),
-                    ",".join(item.get("data_fields", []))
+                    "{}:{}".format(item.get("data_type"), ",".join(item.get("data_fields", [])))
                 ))
         print("Note                 : Missing fields are not inferred; inspect PDP component fields if price/name are absent.")
     return 0 if report["status"] == "API_OK" else 2
