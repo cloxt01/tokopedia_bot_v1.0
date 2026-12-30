@@ -96,6 +96,11 @@ class CheckoutPaymentMetadataTests(unittest.TestCase):
         self.assertEqual(checkout["checkout_request_context"]["orders"][0]["unique_id"],
                          "2048686-0-1638953-268635881")
         self.assertEqual(
+            checkout["checkout_request_context"]["orders"][0]["products"][0]["cart_id"],
+            "10987171288",
+        )
+        self.assertFalse(checkout["checkout_request_context"]["orders"][0]["products"][0]["is_ppp"])
+        self.assertEqual(
             checkout["checkout_request_context"]["orders"][0]["shipping"]["tts_id"],
             "6956478737705600769",
         )
