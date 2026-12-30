@@ -3,14 +3,13 @@ import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
+import json
 from core.environment import check_environment
 from session.cookie_manager import inspect_cookie_file
 from session.session_checker import inspect_session
 from product.url_parser import parse_product_url
 from product.catalog import save_product
 from session.marketplace_probe import probe_cookie_api
-import json
-from unittest.mock import patch
 
 
 class InitializationTests(unittest.TestCase):
