@@ -353,6 +353,9 @@ def remove_product(database_path, product_id):
         return False
     with closing(sqlite3.connect(str(path))) as connection:
         with connection:
+            connection.execute(
+                "DELETE FROM product_snapshots WHERE product_id = ?", (product_id,)
+            )
             cursor = connection.execute(
                 "DELETE FROM products WHERE id = ?", (product_id,)
             )
