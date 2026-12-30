@@ -43,3 +43,18 @@ Example:
     python v2/main.py cookie-api-check --file "C:/path/to/cookie.txt" --url "https://www.tokopedia.com/shop/product"
 
 The metadata report is a timestamped snapshot from `TOKOPEDIA_PDP_READ_ONLY`. It is not a guarantee of future availability or checkout price. Authentication remains `UNVERIFIED`.
+
+
+### Product Manager CLI
+
+The local SQLite catalog supports create, list, detail, update, and remove operations. Product facts entered through `product-init` are manual records; they are not automatically verified by the PDP checker.
+
+    python v2/main.py product-init "https://www.tokopedia.com/shop/product" --name "Nama Produk" --price 22000 --availability unknown
+    python v2/main.py product-list
+    python v2/main.py product-show 1
+    python v2/main.py product-update 1 --name "Nama Baru" --price 25000
+    python v2/main.py product-update 1 --variant Hitam --variant Biru
+    python v2/main.py product-update 1 --clear-variants
+    python v2/main.py product-remove 1
+
+`product-remove` asks for confirmation unless `--yes` is supplied. Product IDs are local SQLite IDs, not Tokopedia product IDs. The catalog database is ignored by Git and remains on the local machine.
