@@ -687,7 +687,7 @@ def run_checkout_cost_audit(cookie_path, product_id, address_path=None, select=N
     print("Shipping insurance   : {}".format(result["components"]["shipping_insurance"]["amount"]))
     print("Purchase protection  : {}".format(result["components"]["purchase_protection"]["amount"]))
     print("Service fee          : {}".format(result["components"]["service_fee"]["amount"]))
-    print("Gateway fee          : EXCLUDED (payment not selected/verified)")
+    print("Gateway fee          : {}".format(result["components"]["payment_gateway_fee"]["amount"]))
     print("Observed grand total : {}".format(result["components"]["observed_grand_total"]["amount"]))
     print("Estimated total      : {}".format(result["estimated_total"]["amount"]))
     print("Estimate status      : {}".format(result["estimate_status"]))
