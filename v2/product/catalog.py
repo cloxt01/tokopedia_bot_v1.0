@@ -45,6 +45,28 @@ def _ensure_schema(connection):
     for column, definition in PDP_COLUMNS.items():
         if column not in existing:
             connection.execute("ALTER TABLE products ADD COLUMN {} {}".format(column, definition))
+    connection.execute("""
+        CREATE TABLE IF NOT EXISTS product_snapshots (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            product_id INTEGER NOT NULL,
+            captured_at TEXT NOT NULL,
+            price INTEGER,
+            currency TEXT,
+            rating REAL,
+            review_count INTEGER,
+            sold_label TEXT,
+            availability TEXT,
+            stock_value TEXT,
+            source TEXT NOT NULL,
+            metadata_json TEXT,
+            UNIQUE(product_id, captured_at),
+            FOREIGN KEY(product_id) REFERENCES products(id) ON DELETE CASCADE
+        )
+    """)
+    connection.execute("""
+        CREATE INDEX IF NOT EXISTS idx_product_snapshots_product_time
+        ON product_snapshots(product_id, captured_at DESC)
+    """)
 
 
 def apply_product_snapshot(database_path, product_id, metadata):
@@ -69,6 +91,34 @@ def apply_product_snapshot(database_path, product_id, metadata):
     with closing(sqlite3.connect(str(database_path))) as connection:
         with connection:
             _ensure_schema(connection)
+            # Preserve the previously displayed PDP state before replacing it.
+            if current.get("source") == "TOKOPEDIA_PDP_READ_ONLY" and current.get("verified_at"):
+                connection.execute("""
+                    INSERT OR IGNORE INTO product_snapshots (
+                        product_id, captured_at, price, currency, rating,
+                        review_count, sold_label, availability, stock_value,
+                        source, metadata_json
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """, (
+                    product_id, current["verified_at"], current["price"],
+                    current.get("currency"), current.get("rating"),
+                    current.get("review_count"), current.get("sold_label"),
+                    current.get("availability"), current.get("stock_value"),
+                    current.get("source"), current.get("pdp_snapshot_json")
+                ))
+            connection.execute("""
+                INSERT OR IGNORE INTO product_snapshots (
+                    product_id, captured_at, price, currency, rating,
+                    review_count, sold_label, availability, stock_value,
+                    source, metadata_json
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """, (
+                product_id, now, price, metadata.get("currency"),
+                metadata.get("rating"), metadata.get("review_count"),
+                metadata.get("sold_label"), availability,
+                None if metadata.get("stock") is None else str(metadata.get("stock")),
+                "TOKOPEDIA_PDP_READ_ONLY", snapshot
+            ))
             connection.execute("""
                 UPDATE products SET
                     product_name=?, price=?, availability=?,
@@ -218,6 +268,23 @@ def get_product(database_path, product_id):
             "SELECT * FROM products WHERE id = ?", (product_id,)
         ).fetchone()
     return _decode_product(row)
+
+
+def get_product_history(database_path, product_id, limit=50):
+    """Return newest-first read-only PDP snapshots for one catalog product."""
+    path = Path(database_path)
+    if not path.exists():
+        return []
+    with closing(sqlite3.connect(str(path))) as connection:
+        _ensure_schema(connection)
+        connection.row_factory = sqlite3.Row
+        rows = connection.execute("""
+            SELECT * FROM product_snapshots
+            WHERE product_id=?
+            ORDER BY captured_at DESC, id DESC
+            LIMIT ?
+        """, (product_id, max(0, int(limit)))).fetchall()
+    return [dict(row) for row in rows]
 
 
 def update_product(database_path, product_id, url=None, name=None, price=None,
