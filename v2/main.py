@@ -16,7 +16,7 @@ from product.variants import inspect_product_variants
 from checkout.preparation import build_readiness, load_json_profile
 from cart.add_to_cart import add_product_to_cart, AddToCartError
 from cart.checkout_page import fetch_cart_info, CheckoutPageError
-from cart.store import latest_cart, save_cart, save_checkout_cost_snapshot
+from cart.store import latest_cart, save_cart, save_checkout_cost_snapshot, update_cart_checkout_snapshot
 
 DATA_DIR = Path(__file__).resolve().parent / "data"
 
@@ -602,18 +602,35 @@ def run_cart_sync(cookie_path, product_id, address_path):
 
 
 
-def run_checkout_cost_audit(cookie_path, product_id, address_path):
-    """Fetch checkout costs read-only and append a sanitized local audit snapshot."""
+def _checkout_address_for_product(database, product_id, address_path=None):
+    """Prefer the selected address captured from marketplace_checkout_page."""
+    cart = latest_cart(database, product_id)
+    address = cart.get("checkout_address") if isinstance(cart, dict) else None
+    if isinstance(address, dict) and all(
+        address.get(key) not in (None, "") for key in
+        ("address_id", "district_id", "postal_code", "latitude", "longitude")
+    ):
+        return address, "MARKETPLACE_CHECKOUT_PAGE"
+    if address_path:
+        profile, status = load_json_profile(address_path)
+        if status == "LOADED":
+            return profile, "ADDRESS_PROFILE_FALLBACK"
+    return None, "NOT_AVAILABLE"
+
+
+def run_checkout_cost_audit(cookie_path, product_id, address_path=None):
+    """Fetch checkout costs read-only, preferring the address captured in checkout."""
     database = DATA_DIR / "products.sqlite3"
     product = get_product(database, product_id)
     if product is None:
         print("CHECKOUT COST AUDIT FAILED")
         print("reason               : Catalog product {} was not found.".format(product_id))
         return 2
-    address, address_status = load_json_profile(address_path)
-    if address_status != "LOADED":
+    address, address_source = _checkout_address_for_product(database, product_id, address_path)
+    if not isinstance(address, dict):
         print("CHECKOUT COST AUDIT FAILED")
-        print("address_profile      : {}".format(address_status))
+        print("address              : NOT_AVAILABLE")
+        print("note                 : Run add-to-cart/cart-sync with a valid address first, or pass --address-file.")
         return 2
     cookie_report = inspect_cookie_file(cookie_path)
     if cookie_report.get("status") != "READY":
@@ -627,6 +644,7 @@ def run_checkout_cost_audit(cookie_path, product_id, address_path):
         return 2
     try:
         checkout = fetch_cart_info(cookie_path, address, product.get("marketplace_product_id"))
+        update_cart_checkout_snapshot(database, product["id"], checkout)
         saved = save_checkout_cost_snapshot(database, product["id"], checkout)
     except (CheckoutPageError, OSError, ValueError) as exc:
         print("CHECKOUT COST AUDIT FAILED")
@@ -638,6 +656,8 @@ def run_checkout_cost_audit(cookie_path, product_id, address_path):
     print("CHECKOUT COST AUDIT")
     print("Product              : {}".format(product.get("product_name")))
     print("Cart ID              : {}".format(checkout.get("cart_id") or "NOT_RETURNED"))
+    print("Address source       : {}".format(address_source))
+    print("Address label        : {}".format(address.get("address_name") or "SAVED CHECKOUT ADDRESS"))
     print("Snapshot ID          : {}".format(saved["id"]))
     print("Product subtotal     : {}".format(result["components"]["product_subtotal"]["amount"]))
     print("Shipping selected    : {}".format(result["components"]["shipping_selected"]["amount"]))
@@ -650,6 +670,66 @@ def run_checkout_cost_audit(cookie_path, product_id, address_path):
     print("Estimate status      : {}".format(result["estimate_status"]))
     print("Missing components  : {}".format(", ".join(result["missing_components"]) or "NONE"))
     print("Cart mutation        : NOT EXECUTED")
+    print("Order / payment      : NOT EXECUTED")
+    return 0
+
+
+def run_payment_methods(cookie_path, product_id, address_path=None):
+    """Refresh checkout and list available payment gateways without selecting one."""
+    database = DATA_DIR / "products.sqlite3"
+    product = get_product(database, product_id)
+    if product is None:
+        print("PAYMENT METHODS FAILED")
+        print("reason               : Catalog product {} was not found.".format(product_id))
+        return 2
+    address, address_source = _checkout_address_for_product(database, product_id, address_path)
+    if not isinstance(address, dict):
+        print("PAYMENT METHODS FAILED")
+        print("address              : NOT_AVAILABLE")
+        print("note                 : Run add-to-cart/cart-sync first, or pass --address-file.")
+        return 2
+    cookie_report = inspect_cookie_file(cookie_path)
+    if cookie_report.get("status") != "READY":
+        print("PAYMENT METHODS FAILED")
+        print("cookie_file          : {}".format(cookie_report.get("status")))
+        return 2
+    account = check_account_cookie(cookie_path)
+    if account.get("authentication") != "VALID":
+        print("PAYMENT METHODS BLOCKED")
+        print("authentication      : {}".format(account.get("authentication") or "UNVERIFIED"))
+        return 2
+    try:
+        checkout = fetch_cart_info(cookie_path, address, product.get("marketplace_product_id"))
+        update_cart_checkout_snapshot(database, product["id"], checkout)
+    except (CheckoutPageError, OSError, ValueError) as exc:
+        print("PAYMENT METHODS FAILED")
+        print("reason               : {}".format(str(exc)[:240]))
+        return 2
+    methods = checkout.get("payment_methods") or []
+    print("AVAILABLE PAYMENT METHODS")
+    print("Product              : {}".format(product.get("product_name")))
+    print("Cart ID              : {}".format(checkout.get("cart_id") or "NOT_RETURNED"))
+    print("Address source       : {}".format(address_source))
+    if not methods:
+        print("methods              : NONE_RETURNED")
+        return 2
+    for method in methods:
+        fee = sum(
+            int(item.get("amount") or 0) for item in method.get("fee_details") or []
+            if isinstance(item.get("amount"), (int, float)) and not isinstance(item.get("amount"), bool)
+        )
+        status = "DISABLED" if method.get("is_disabled") else "AVAILABLE"
+        selected = " [PRESELECTED]" if method.get("preselect") else ""
+        print("- {} ({}){} | {} | fee={}".format(
+            method.get("name") or method.get("code"),
+            method.get("code"), selected, status, fee
+        ))
+        for plan in method.get("installment_options") or []:
+            print("    installment: {} | {}".format(
+                plan.get("title") or plan.get("term"),
+                "DISABLED" if plan.get("is_disabled") else "AVAILABLE"
+            ))
+    print("Selection            : NOT CHANGED (read-only discovery)")
     print("Order / payment      : NOT EXECUTED")
     return 0
 
@@ -753,7 +833,11 @@ def main():
     cost_audit = sub.add_parser("checkout-cost-audit", help="Capture a read-only checkout cost snapshot; does not place an order")
     cost_audit.add_argument("product_id", type=int)
     cost_audit.add_argument("--file", required=True, help="Local Tokopedia cookie file")
-    cost_audit.add_argument("--address-file", required=True, help="Path to AddressProfile.json")
+    cost_audit.add_argument("--address-file", help="Optional fallback AddressProfile.json; checkout-captured address is preferred")
+    payment_methods = sub.add_parser("payment-methods", help="List live checkout payment gateways and fees without selecting or paying")
+    payment_methods.add_argument("product_id", type=int)
+    payment_methods.add_argument("--file", required=True, help="Local Tokopedia cookie file")
+    payment_methods.add_argument("--address-file", help="Optional fallback AddressProfile.json")
     product_priority = sub.add_parser("product-priority", help="Rank catalog products using explainable PDP signals")
     product_priority.add_argument("--limit", type=int, default=20, help="Maximum ranked products (default: 20)")
     product_variants = sub.add_parser("product-variants", help="Inspect saved PDP variant groups, options, and child products")
@@ -812,6 +896,8 @@ def main():
         return run_cart_sync(args.file, args.product_id, args.address_file)
     elif args.command == "checkout-cost-audit":
         return run_checkout_cost_audit(args.file, args.product_id, args.address_file)
+    elif args.command == "payment-methods":
+        return run_payment_methods(args.file, args.product_id, args.address_file)
     elif args.command == "product-priority":
         return run_product_priority(max(0, args.limit))
     elif args.command == "product-variants":
