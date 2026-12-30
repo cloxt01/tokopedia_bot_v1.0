@@ -769,6 +769,8 @@ def run_final_checkout(cookie_path, product_id, address_path=None, select=None):
     print("Purchase protection  : {}".format(components.get("purchase_protection", {}).get("amount")))
     print("Service fee          : {}".format(components.get("service_fee", {}).get("amount")))
     print("Gateway fee          : {}".format(components.get("payment_gateway_fee", {}).get("amount")))
+    print("Voucher discount obs.: {}".format(components.get("aggregate_voucher_discount", {}).get("amount")))
+    print("Shipping discount obs: {}".format(components.get("aggregate_shipping_discount", {}).get("amount")))
     print("Observed total       : {}".format(components.get("observed_grand_total", {}).get("amount")))
     print("Estimated total      : {}".format(result.get("estimated_total", {}).get("amount")))
     print("Reconciliation delta : {}".format(review.get("reconciliation_delta")))
