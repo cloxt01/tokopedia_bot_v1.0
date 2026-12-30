@@ -1127,15 +1127,29 @@ def run_transaction_authorize(execution_id, ledger_path=None):
     return 0
 
 
-def run_occ_capture(profile_dir=None, output_path=None, timeout_seconds=300):
+def run_occ_capture(profile_dir=None, output_path=None, timeout_seconds=300, execution_id=None, ledger_path=None):
     """Open a persistent browser session and passively capture the user's OCC click."""
     profile_dir = profile_dir or DATA_DIR / "occ_browser_profile"
     output_path = output_path or DATA_DIR / "occ_capture.json"
+    ledger = None
+    if execution_id:
+        ledger = TransactionExecutor(ledger_path or DATA_DIR / "transaction_executions.sqlite3")
+        record = ledger.get(execution_id)
+        if record is None or record.get("status") != "AUTHORIZED":
+            print("OCC CAPTURE BLOCKED")
+            print("reason               : Execution must exist and be AUTHORIZED.")
+            return 2
+
+    def mark_checkout_request(operation_name):
+        if ledger is not None:
+            ledger.mark_submission_started(execution_id)
+
     try:
         result = capture_checkout(
-            profile_dir, output_path, timeout_seconds=timeout_seconds, headless=False
+            profile_dir, output_path, timeout_seconds=timeout_seconds, headless=False,
+            on_checkout_request=mark_checkout_request if ledger is not None else None,
         )
-    except (RuntimeError, ValueError, OSError) as exc:
+    except (RuntimeError, ValueError, OSError, ExecutionError) as exc:
         print("OCC CAPTURE FAILED")
         print("reason               : {}".format(str(exc)[:240]))
         return 2
@@ -1171,7 +1185,40 @@ def run_occ_capture(profile_dir=None, output_path=None, timeout_seconds=300):
     print("Capture saved        : {}".format(output_path))
     print("Cookie/auth headers  : NOT_EXPORTED")
     print("Payment              : MANUAL ONLY")
+    if execution_id and ledger is not None:
+        current = ledger.get(execution_id)
+        print("Execution status     : {}".format(current.get("status") if current else "NOT_FOUND"))
+        print("Next                 : Verify the resulting order in Tokopedia before recording an order ID.")
     return 0 if response else 1
+
+
+def run_transaction_confirm_order(execution_id, order_id, transaction_id=None, ledger_path=None):
+    """Record an order ID only after the user has independently checked Tokopedia."""
+    ledger = TransactionExecutor(ledger_path or DATA_DIR / "transaction_executions.sqlite3")
+    record = ledger.get(execution_id)
+    if record is None or record.get("status") != "SUBMISSION_UNKNOWN":
+        print("ORDER CONFIRMATION BLOCKED")
+        print("reason               : Execution must be SUBMISSION_UNKNOWN.")
+        return 2
+    expected = "CONFIRM ORDER {} {}".format(execution_id, order_id)
+    print("ORDER VERIFICATION")
+    print("Execution ID         : {}".format(execution_id))
+    print("Order ID             : {}".format(order_id))
+    print("Transaction ID       : {}".format(transaction_id or "NOT_PROVIDED"))
+    print("Only continue if this order ID is visible in your Tokopedia order history.")
+    print("Type exactly: {}".format(expected))
+    if input("> ").strip() != expected:
+        print("Order confirmation   : CANCELLED")
+        return 2
+    try:
+        updated = ledger.mark_order_verified(execution_id, order_id, transaction_id)
+    except (ExecutionError, ValueError) as exc:
+        print("ORDER CONFIRMATION BLOCKED: {}".format(str(exc)))
+        return 2
+    print("Execution status     : {}".format(updated["status"]))
+    print("Payment status        : MANUAL_PAYMENT_REQUIRED")
+    print("Payment execution     : NOT_EXECUTED")
+    return 0
 
 
 def run_transaction_status(execution_id, ledger_path=None):
@@ -1312,10 +1359,17 @@ def main():
     transaction_status = sub.add_parser("transaction-status", help="Inspect a local transaction execution record")
     transaction_status.add_argument("execution_id")
     transaction_status.add_argument("--ledger-file", help="Optional local SQLite execution ledger path")
+    transaction_confirm = sub.add_parser("transaction-confirm-order", help="Record a manually verified Tokopedia order ID after an observed checkout submission")
+    transaction_confirm.add_argument("execution_id")
+    transaction_confirm.add_argument("--order-id", required=True)
+    transaction_confirm.add_argument("--transaction-id")
+    transaction_confirm.add_argument("--ledger-file", help="Optional local SQLite execution ledger path")
     occ_capture = sub.add_parser("occ-capture", help="Open a persistent logged-in browser; manually click checkout while V2 captures sanitized OCC traffic and stops")
     occ_capture.add_argument("--profile-dir", help="Local persistent Playwright browser profile")
     occ_capture.add_argument("--output", help="Local sanitized OCC capture output JSON")
     occ_capture.add_argument("--timeout", type=int, default=300, help="Maximum wait for the checkout response")
+    occ_capture.add_argument("--execution-id", help="Optional AUTHORIZED execution; marks SUBMISSION_UNKNOWN when checkout mutation is observed")
+    occ_capture.add_argument("--ledger-file", help="Optional local SQLite execution ledger path")
     final_checkout = sub.add_parser("final-checkout", help="Build a read-only final checkout review; never places an order or pays")
     final_checkout.add_argument("product_id", type=int)
     final_checkout.add_argument("--file", required=True, help="Local Tokopedia cookie file")
@@ -1396,8 +1450,10 @@ def main():
         return run_transaction_authorize(args.execution_id, args.ledger_file)
     elif args.command == "transaction-status":
         return run_transaction_status(args.execution_id, args.ledger_file)
+    elif args.command == "transaction-confirm-order":
+        return run_transaction_confirm_order(args.execution_id, args.order_id, args.transaction_id, args.ledger_file)
     elif args.command == "occ-capture":
-        return run_occ_capture(args.profile_dir, args.output, args.timeout)
+        return run_occ_capture(args.profile_dir, args.output, args.timeout, args.execution_id, args.ledger_file)
     elif args.command == "final-checkout":
         return run_final_checkout(args.file, args.product_id, args.address_file, args.select)
     elif args.command == "product-priority":
