@@ -55,6 +55,23 @@ def latest_cart(database_path, product_id):
     if not path.exists():
         return None
     with closing(sqlite3.connect(str(path))) as connection:
+        connection.execute("""
+            CREATE TABLE IF NOT EXISTS cart_records (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                product_id INTEGER NOT NULL,
+                account_id TEXT,
+                cart_id TEXT NOT NULL,
+                marketplace_product_id TEXT NOT NULL,
+                quantity INTEGER NOT NULL,
+                shop_id TEXT NOT NULL,
+                warehouse_id TEXT NOT NULL,
+                notes TEXT,
+                typename TEXT,
+                status TEXT NOT NULL,
+                response_json TEXT NOT NULL,
+                created_at TEXT NOT NULL
+            )
+        """)
         connection.row_factory = sqlite3.Row
         row = connection.execute("""
             SELECT * FROM cart_records
