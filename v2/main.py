@@ -19,6 +19,7 @@ from cart.checkout_page import fetch_cart_info, CheckoutPageError
 from checkout.final_review import evaluate_final_checkout
 from checkout.preflight import evaluate_checkout_preflight
 from checkout.auto_order import evaluate_auto_order_plan
+from checkout.transaction_executor import TransactionExecutor, ExecutionError
 from cart.store import latest_cart, latest_checkout_cost_snapshot, save_cart, save_checkout_cost_snapshot, update_cart_checkout_snapshot
 
 DATA_DIR = Path(__file__).resolve().parent / "data"
@@ -969,6 +970,83 @@ def run_auto_order_plan(cookie_path, product_id, policy_path):
     return 0 if report["status"] == "READY_FOR_TRANSACTION_AUTHORIZATION" else 2
 
 
+def run_transaction_prepare(summary_path, ledger_path=None):
+    """Create an idempotent local execution record from a reviewed checkout summary."""
+    summary, status = load_json_profile(summary_path)
+    if status != "LOADED":
+        print("TRANSACTION PREPARE BLOCKED")
+        print("summary_file         : {}".format(status))
+        return 2
+    ledger = TransactionExecutor(ledger_path or DATA_DIR / "transaction_executions.sqlite3")
+    try:
+        record = ledger.prepare(summary)
+    except (TypeError, ValueError) as exc:
+        print("TRANSACTION PREPARE BLOCKED")
+        print("reason               : {}".format(str(exc)))
+        return 2
+    print("TRANSACTION EXECUTION PREPARED")
+    print("Execution ID         : {}".format(record["execution_id"]))
+    print("Idempotency key      : {}".format(record["idempotency_key"]))
+    print("Existing record      : {}".format("NO" if record["created"] else "YES"))
+    print("Product ID           : {}".format(record["product_id"]))
+    print("Cart ID              : {}".format(record["cart_id"]))
+    print("Quantity             : {}".format(record["quantity"]))
+    print("Payment gateway      : {}".format(record["gateway_code"]))
+    print("Total                : {} {}".format(record["currency"], record["total"]))
+    print("Status               : {}".format(record["status"]))
+    print("Authorization phrase : {}".format(record["confirmation_phrase"]))
+    print("Order submission     : NOT_EXECUTED")
+    print("Payment execution    : NOT_EXECUTED (MANUAL ONLY)")
+    return 0
+
+
+def run_transaction_authorize(execution_id, ledger_path=None):
+    ledger = TransactionExecutor(ledger_path or DATA_DIR / "transaction_executions.sqlite3")
+    record = ledger.get(execution_id)
+    if record is None:
+        print("TRANSACTION AUTHORIZATION FAILED")
+        print("reason               : Execution record not found.")
+        return 2
+    expected = "ORDER {} TOTAL {}".format(record["execution_id"], record["total"])
+    print("TRANSACTION AUTHORIZATION")
+    print("Execution ID         : {}".format(record["execution_id"]))
+    print("Product ID           : {}".format(record["product_id"]))
+    print("Total                : {} {}".format(record["currency"], record["total"]))
+    print("Payment gateway      : {}".format(record["gateway_code"]))
+    print("Current status       : {}".format(record["status"]))
+    print("To authorize this exact transaction, type:")
+    print(expected)
+    supplied = input("> ")
+    try:
+        updated = ledger.authorize(execution_id, supplied)
+    except ExecutionError as exc:
+        print("AUTHORIZATION BLOCKED: {}".format(str(exc)))
+        return 2
+    print("Authorization        : {}".format(updated["status"]))
+    print("Order submission     : NOT_EXECUTED")
+    print("Payment execution    : NOT_EXECUTED (MANUAL ONLY)")
+    return 0
+
+
+def run_transaction_status(execution_id, ledger_path=None):
+    ledger = TransactionExecutor(ledger_path or DATA_DIR / "transaction_executions.sqlite3")
+    record = ledger.get(execution_id)
+    if record is None:
+        print("TRANSACTION STATUS")
+        print("status               : NOT_FOUND")
+        return 2
+    for key in (
+        "execution_id", "status", "product_id", "variant_product_id", "cart_id",
+        "quantity", "gateway_code", "total", "currency",
+        "marketplace_transaction_id", "order_id", "payment_status",
+        "created_at", "updated_at",
+    ):
+        print("{:22} : {}".format(key, record.get(key) or "NOT_AVAILABLE"))
+    if record["status"] == "SUBMISSION_UNKNOWN":
+        print("Retry policy          : BLOCKED — verify marketplace status first")
+    return 0
+
+
 def menu():
     while True:
         print("\n" + "=" * 42)
@@ -1078,6 +1156,15 @@ def main():
     auto_order_plan.add_argument("product_id", type=int)
     auto_order_plan.add_argument("--file", required=True, help="Local Tokopedia cookie file")
     auto_order_plan.add_argument("--policy-file", required=True, help="JSON policy with product/total caps, quantity cap, and evidence freshness")
+    transaction_prepare = sub.add_parser("transaction-prepare", help="Create an idempotent local transaction record from a reviewed JSON summary; does not submit")
+    transaction_prepare.add_argument("--summary-file", required=True, help="Local sanitized final transaction summary JSON")
+    transaction_prepare.add_argument("--ledger-file", help="Optional local SQLite execution ledger path")
+    transaction_authorize = sub.add_parser("transaction-authorize", help="Explicitly authorize one exact prepared transaction")
+    transaction_authorize.add_argument("execution_id")
+    transaction_authorize.add_argument("--ledger-file", help="Optional local SQLite execution ledger path")
+    transaction_status = sub.add_parser("transaction-status", help="Inspect a local transaction execution record")
+    transaction_status.add_argument("execution_id")
+    transaction_status.add_argument("--ledger-file", help="Optional local SQLite execution ledger path")
     final_checkout = sub.add_parser("final-checkout", help="Build a read-only final checkout review; never places an order or pays")
     final_checkout.add_argument("product_id", type=int)
     final_checkout.add_argument("--file", required=True, help="Local Tokopedia cookie file")
@@ -1152,6 +1239,12 @@ def main():
         return run_payment_methods(args.file, args.product_id, args.address_file, args.select)
     elif args.command == "auto-order-plan":
         return run_auto_order_plan(args.file, args.product_id, args.policy_file)
+    elif args.command == "transaction-prepare":
+        return run_transaction_prepare(args.summary_file, args.ledger_file)
+    elif args.command == "transaction-authorize":
+        return run_transaction_authorize(args.execution_id, args.ledger_file)
+    elif args.command == "transaction-status":
+        return run_transaction_status(args.execution_id, args.ledger_file)
     elif args.command == "final-checkout":
         return run_final_checkout(args.file, args.product_id, args.address_file, args.select)
     elif args.command == "product-priority":
