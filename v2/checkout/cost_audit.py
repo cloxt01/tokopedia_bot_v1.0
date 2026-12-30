@@ -169,9 +169,11 @@ def calculate_checkout_cost(source):
     missing = [name for name in required if components[name]["amount"] is None]
     estimated_total = None
     if not missing:
+        # unit_price is the current checkout/PDP price. When original_unit_price
+        # is higher, the markdown is already reflected in product_subtotal;
+        # retain it as an observation, but never subtract it a second time.
         estimated_total = (
             components["product_subtotal"]["amount"]
-            - (components["product_discount_observed"]["amount"] or 0)
             + components["shipping_selected"]["amount"]
             + components["shipping_insurance"]["amount"]
             + components["purchase_protection"]["amount"]
@@ -187,8 +189,9 @@ def calculate_checkout_cost(source):
         "estimate_status": "COMPLETE" if not missing else "PARTIAL",
         "missing_components": missing,
         "discount_policy": (
-            "Selected shipping sale_price already reflects shipping discount; aggregate shipping discount "
-            "is informational. Aggregate voucher discount is applied only when no item-level markdown exists."
+            "unit_price is the current price and already reflects item markdown; product markdown is informational. "
+            "Aggregate voucher discount is applied only when no item-level markdown exists. Selected shipping "
+            "sale_price already reflects shipping discount; aggregate shipping discount is informational."
         ),
         "payment_policy": (
             "Gateway fee is included unless an identical fee label and amount are already present "
