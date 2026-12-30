@@ -20,28 +20,30 @@ class _NoRedirect(urllib.request.HTTPRedirectHandler):
         return None
 QUERY = """query PDPGetLayoutQuery($shopDomain: String, $productKey: String, $layoutID: String, $apiVersion: Float, $userLocation: pdpUserLocation, $extParam: String, $tokonow: pdpTokoNow, $deviceID: String) {
   pdpGetLayout(shopDomain: $shopDomain, productKey: $productKey, layoutID: $layoutID, apiVersion: $apiVersion, userLocation: $userLocation, extParam: $extParam, tokonow: $tokonow, deviceID: $deviceID) {
-    requestID
-    name
-    pdpSession
+    requestID name pdpSession
     basicInfo { id: productID shopID shopName status url category { id name title } stats { countReview rating } txStats { countSold itemSoldFmt } }
     components {
-      name
-      type
-      data {
-        ... on pdpDataProductContent {
-          name
-          price { value currency priceFmt slashPriceFmt discPercentage }
-          stock { useStock value stockWording }
-          variant { isVariant parentID }
-        }
-        ... on pdpDataProductVariant {
-          totalStockFmt
-          variants { productVariantID variantID name identifier option { productVariantOptionID value stock } }
-          children { productID price priceFmt optionID optionName productName stock { stock isBuyable stockWordingHTML } }
-        }
-      }
+      name type position
+      data { ...ProductHighlight ...ProductVariant __typename }
+      __typename
     }
+    __typename
   }
+}
+fragment ProductHighlight on pdpDataProductContent {
+  name
+  price { value currency priceFmt slashPriceFmt discPercentage __typename }
+  campaign { campaignID campaignType campaignTypeName percentageAmount originalPrice discountedPrice stock __typename }
+  stock { useStock value stockWording __typename }
+  variant { isVariant parentID __typename }
+  wholesale { minQty price { value currency __typename } __typename }
+  __typename
+}
+fragment ProductVariant on pdpDataProductVariant {
+  errorCode parentID defaultChild totalStockFmt
+  variants { productVariantID variantID name identifier option { productVariantOptionID variantUnitValueID value hex stock __typename } __typename }
+  children { productID price priceFmt slashPriceFmt discPercentage optionID optionName productName stock { stock isBuyable stockWordingHTML minimumOrder maximumOrder __typename } __typename }
+  __typename
 }"""
 
 
