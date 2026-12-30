@@ -107,47 +107,26 @@ def evaluate_auto_order_plan(
             calculation.get("estimate_status"), estimated, observed, total_cap,
             ",".join(calculation.get("missing_components") or []) or "NONE"))
 
-    # Explicit no-voucher policy: never authorize a checkout with a selected
-    # voucher or an observed aggregate promotion. Automatic discounts may also
-    # trigger this conservative gate; do not invent an undiscounted total.
+    # "none" means no explicitly selected voucher, not no automatic discounts.
+    # Aggregate discounts can include automatic product/shipping promotions.
+    # They must still be reconciled independently in the cost calculation.
     strategy = policy.get("voucher_strategy")
     if strategy is not None:
         context = checkout.get("checkout_request_context") or {}
         promo = context.get("promo") if isinstance(context, dict) else None
-        promo = promo if isinstance(promo, dict) else {}
-        vouchers = promo.get("selected_voucher_meta")
-        aggregate = components.get("aggregate_voucher_discount") or {}
-        discount = aggregate.get("amount") if isinstance(aggregate, dict) else None
-        shipping_promo = components.get("aggregate_shipping_discount") or {}
-        shipping_discount = shipping_promo.get("amount") if isinstance(shipping_promo, dict) else None
-        no_voucher = (
-            strategy == "none" and isinstance(vouchers, list) and not vouchers
-            and promo.get("is_user_selected_voucher") is False
-            and not promo.get("attempted_promotion_payment_code")
-            and discount == 0 and shipping_discount == 0
-        )
-        reasons = []
+        vouchers = promo.get("selected_voucher_meta") if isinstance(promo, dict) else None
+        code = promo.get("attempted_promotion_payment_code") if isinstance(promo, dict) else None
+        no_voucher = (strategy == "none" and isinstance(vouchers, list)
+                      and not vouchers and not code)
         if strategy != "none":
-            reasons.append("unsupported strategy: " + str(strategy))
-        if not isinstance(vouchers, list):
-            reasons.append("selected voucher metadata unavailable")
-        elif vouchers:
-            reasons.append("selected voucher present")
-        if promo.get("is_user_selected_voucher") is not False:
-            reasons.append("voucher selection state unknown or selected")
-        if promo.get("attempted_promotion_payment_code"):
-            reasons.append("promotion payment code present")
-        if discount is None:
-            reasons.append("aggregate voucher discount unavailable")
-        elif discount != 0:
-            reasons.append("aggregate voucher discount: {}".format(discount))
-        if shipping_discount is None:
-            reasons.append("aggregate shipping discount unavailable")
-        elif shipping_discount != 0:
-            reasons.append("aggregate shipping discount: {}".format(shipping_discount))
-        add("voucher_policy", no_voucher,
-            "No selected voucher or aggregate promotion observed."
-            if no_voucher else "; ".join(reasons) or "No-promotion evidence contradictory.")
+            reason = "Unsupported voucher strategy: {}".format(strategy)
+        elif not isinstance(vouchers, list):
+            reason = "Selected voucher metadata unavailable."
+        elif vouchers or code:
+            reason = "Selected voucher or promotion payment code present."
+        else:
+            reason = "No selected voucher observed; automatic discounts may still apply."
+        add("voucher_policy", no_voucher, reason)
 
     max_age = _positive_int(policy.get("max_evidence_age_seconds"))
     captured = _timestamp(snapshot.get("captured_at") or snapshot.get("verified_at"))
