@@ -54,15 +54,15 @@ class ProductMetadataTests(unittest.TestCase):
             "components": [{"name": "product_content", "type": "product_content",
                 "data": [{"__typename": "pdpDataProductContent",
                     "name": "Mousepad",
-                    "price": {"value": 22000, "priceFmt": "Rp22.000"},
-                    "stock": {"value": 16, "stockWording": "Tersedia"},
+                    "price": {"value": 22000, "currency": "UNKNOWN", "priceFmt": "Rp22.000"},
+                    "stock": {"useStock": False, "value": "16", "stockWording": ""},
                     "variant": {"isVariant": False}}]}]
         }}}
         result = extract_product_metadata(payload)
         self.assertEqual(result["currency"], "IDR")
         self.assertEqual(result["variant_status"], "NOT_APPLICABLE")
-        self.assertEqual(result["stock"], 16)
-        # Without explicit stock-tracking semantics, availability stays conservative.
+        self.assertEqual(result["stock"], "16")
+        # useStock=False means the displayed stock value is not authoritative for buyability.
         self.assertEqual(result["availability"], "UNKNOWN")
 
     def test_default_layout_without_product_content_is_not_complete(self):
