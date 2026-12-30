@@ -30,6 +30,24 @@ class ProductMetadataTests(unittest.TestCase):
         self.assertEqual(result["variants"][0]["options"][0]["value"], "Hitam")
         self.assertEqual(result["data_status"], "METADATA_RECEIVED")
 
+    def test_extracts_metadata_from_component_data_list(self):
+        payload = {"data": {"pdpGetLayout": {
+            "basicInfo": {"id": "1", "shopID": "2", "shopName": "Toko"},
+            "components": [{"name": "product_content", "type": "product_content",
+                "data": [{"__typename": "pdpDataProductContent",
+                    "name": "Mousepad Rexus KVlar T4",
+                    "price": {"value": 125000, "currency": "IDR", "priceFmt": "Rp125.000"},
+                    "stock": {"useStock": True, "value": 7, "stockWording": "Tersedia"},
+                    "variant": {"isVariant": False, "parentID": "1"}}]}]
+        }}}
+        result = extract_product_metadata(payload)
+        self.assertEqual(result["product_name"], "Mousepad Rexus KVlar T4")
+        self.assertEqual(result["price"], 125000)
+        self.assertEqual(result["price_formatted"], "Rp125.000")
+        self.assertEqual(result["stock"], 7)
+        self.assertEqual(result["availability"], "IN_STOCK")
+        self.assertEqual(result["data_status"], "METADATA_RECEIVED")
+
     def test_default_layout_without_product_content_is_not_complete(self):
         result = extract_product_metadata({"data": {"pdpGetLayout": {
             "name": "Default Layout",
