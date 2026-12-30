@@ -118,6 +118,13 @@ def evaluate_stock(previous, current):
                         "before": old_observation, "after": current_observation})
 
     old_variants = _variant_observations(previous)
+    previous_has_stock = (old_observation["status"] != "UNKNOWN"
+                          or any(item["status"] != "UNKNOWN" or item["quantity"] is not None
+                                 for item in old_variants.values()))
+    if not previous_has_stock:
+        return {"status": "BASELINE_SAVED", "changes": [],
+                "previous": old_observation, "current": current_observation,
+                "variants": current_variants}
     for identity in sorted(set(old_variants) & set(current_variants)):
         before, after = old_variants[identity], current_variants[identity]
         event = _event(before, after)
