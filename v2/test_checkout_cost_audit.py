@@ -1,0 +1,76 @@
+import unittest
+
+from checkout.cost_audit import calculate_checkout_cost
+
+
+class CheckoutCostAuditTests(unittest.TestCase):
+    def test_complete_explicit_cost_components(self):
+        result = calculate_checkout_cost({
+            "unit_price": 100000, "original_unit_price": 120000, "quantity": 2,
+            "shipping_options_selected": [{
+                "normal_price": 20000, "sale_price": 15000,
+                "insurance": {"is_selected": True, "price": 3000},
+            }],
+            "purchase_protection": {"is_selected": True, "protection_price": 2000},
+            "price_components": [{"label": "Biaya Layanan", "final_price": 1000}],
+            "observed_grand_total": 190000,
+        })
+        self.assertEqual(result["components"]["product_subtotal"]["amount"], 200000)
+        self.assertEqual(result["components"]["product_discount_observed"]["amount"], 40000)
+        self.assertEqual(result["components"]["shipping_selected"]["amount"], 15000)
+        self.assertEqual(result["components"]["shipping_discount_observed"]["amount"], 5000)
+        self.assertEqual(result["estimated_total"]["amount"], 181000)
+        self.assertEqual(result["estimate_status"], "COMPLETE")
+
+    def test_unselected_shipping_options_are_not_added(self):
+        result = calculate_checkout_cost({
+            "unit_price": 50000, "quantity": 1,
+            "shipping_options_selected": [],
+        })
+        self.assertIsNone(result["components"]["shipping_selected"]["amount"])
+        self.assertEqual(result["estimate_status"], "PARTIAL")
+
+    def test_unknown_values_remain_null(self):
+        result = calculate_checkout_cost({
+            "unit_price": None, "quantity": 1,
+            "shipping_options_selected": [{
+                "sale_price": None, "normal_price": None,
+                "insurance": {"is_selected": None, "price": None},
+            }],
+            "purchase_protection": {"is_selected": None},
+            "price_components": [],
+        })
+        self.assertIsNone(result["components"]["product_subtotal"]["amount"])
+        self.assertIsNone(result["components"]["shipping_selected"]["amount"])
+        self.assertIsNone(result["components"]["purchase_protection"]["amount"])
+        self.assertIsNone(result["estimated_total"]["amount"])
+
+    def test_aggregate_discounts_are_observation_only(self):
+        result = calculate_checkout_cost({
+            "unit_price": 100000, "original_unit_price": 100000, "quantity": 1,
+            "shipping_options_selected": [{
+                "normal_price": 10000, "sale_price": 10000,
+                "insurance": {"is_selected": False},
+            }],
+            "purchase_protection": {"is_selected": False},
+            "price_components": [{"label": "Biaya Layanan", "final_price": 0}],
+            "promo_observations": {
+                "total_discount_amount": 25000, "total_shipping_discount": 5000
+            },
+        })
+        self.assertEqual(result["components"]["aggregate_voucher_discount"]["amount"], 25000)
+        self.assertEqual(result["components"]["aggregate_shipping_discount"]["amount"], 5000)
+        self.assertEqual(result["components"]["product_discount_observed"]["amount"], 0)
+        self.assertEqual(result["estimated_total"]["amount"], 110000)
+
+    def test_boolean_and_invalid_amounts_are_not_numbers(self):
+        result = calculate_checkout_cost({
+            "unit_price": True, "quantity": True,
+            "shipping_options_selected": [],
+        })
+        self.assertIsNone(result["components"]["product_subtotal"]["amount"])
+        self.assertEqual(result["estimate_status"], "PARTIAL")
+
+
+if __name__ == "__main__":
+    unittest.main()

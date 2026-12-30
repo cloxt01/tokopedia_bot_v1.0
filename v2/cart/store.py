@@ -106,3 +106,74 @@ def latest_cart(database_path, product_id):
         payload["_verification_status"] = item["verification_status"]
         return payload
     return None
+
+
+
+def save_checkout_cost_snapshot(database_path, product_id, checkout_data):
+    """Append a sanitized cost-audit snapshot; never mutates cart_records."""
+    from checkout.cost_audit import calculate_checkout_cost
+
+    if not isinstance(checkout_data, dict):
+        raise ValueError("Checkout data is required for cost audit.")
+    source = checkout_data.get("checkout_cost_source")
+    if not isinstance(source, dict):
+        raise ValueError("Checkout cost observations are unavailable.")
+    calculation = calculate_checkout_cost(source)
+    path = Path(database_path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    now = datetime.now(timezone.utc).isoformat()
+    source_json = json.dumps(source, ensure_ascii=False, separators=(",", ":"))
+    calculation_json = json.dumps(calculation, ensure_ascii=False, separators=(",", ":"))
+    with closing(sqlite3.connect(str(path))) as connection:
+        with connection:
+            connection.execute("""
+                CREATE TABLE IF NOT EXISTS checkout_cost_snapshots (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    product_id INTEGER NOT NULL,
+                    cart_id TEXT,
+                    marketplace_product_id TEXT,
+                    source_json TEXT NOT NULL,
+                    calculation_json TEXT NOT NULL,
+                    created_at TEXT NOT NULL
+                )
+            """)
+            connection.execute("""
+                CREATE INDEX IF NOT EXISTS idx_checkout_cost_product_time
+                ON checkout_cost_snapshots(product_id, created_at DESC, id DESC)
+            """)
+            cursor = connection.execute("""
+                INSERT INTO checkout_cost_snapshots (
+                    product_id, cart_id, marketplace_product_id,
+                    source_json, calculation_json, created_at
+                ) VALUES (?, ?, ?, ?, ?, ?)
+            """, (
+                int(product_id),
+                str(checkout_data.get("cart_id") or ""),
+                str(checkout_data.get("product_id") or ""),
+                source_json, calculation_json, now
+            ))
+            snapshot_id = cursor.lastrowid
+    return {"id": snapshot_id, "created_at": now, "calculation": calculation}
+
+
+def latest_checkout_cost_snapshot(database_path, product_id):
+    """Read the newest append-only checkout cost snapshot for one catalog product."""
+    path = Path(database_path)
+    if not path.exists():
+        return None
+    with closing(sqlite3.connect(str(path))) as connection:
+        connection.row_factory = sqlite3.Row
+        row = connection.execute("""
+            SELECT * FROM checkout_cost_snapshots
+            WHERE product_id=?
+            ORDER BY created_at DESC, id DESC LIMIT 1
+        """, (int(product_id),)).fetchone()
+    if row is None:
+        return None
+    result = dict(row)
+    for key in ("source_json", "calculation_json"):
+        try:
+            result[key[:-5] if key.endswith("_json") else key] = json.loads(result.pop(key))
+        except (TypeError, ValueError):
+            result[key] = None
+    return result

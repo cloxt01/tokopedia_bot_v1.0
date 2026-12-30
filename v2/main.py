@@ -16,7 +16,7 @@ from product.variants import inspect_product_variants
 from checkout.preparation import build_readiness, load_json_profile
 from cart.add_to_cart import add_product_to_cart, AddToCartError
 from cart.checkout_page import fetch_cart_info, CheckoutPageError
-from cart.store import latest_cart, save_cart
+from cart.store import latest_cart, save_cart, save_checkout_cost_snapshot
 
 DATA_DIR = Path(__file__).resolve().parent / "data"
 
@@ -601,6 +601,59 @@ def run_cart_sync(cookie_path, product_id, address_path):
     return 0
 
 
+
+def run_checkout_cost_audit(cookie_path, product_id, address_path):
+    """Fetch checkout costs read-only and append a sanitized local audit snapshot."""
+    database = DATA_DIR / "products.sqlite3"
+    product = get_product(database, product_id)
+    if product is None:
+        print("CHECKOUT COST AUDIT FAILED")
+        print("reason               : Catalog product {} was not found.".format(product_id))
+        return 2
+    address, address_status = load_json_profile(address_path)
+    if address_status != "LOADED":
+        print("CHECKOUT COST AUDIT FAILED")
+        print("address_profile      : {}".format(address_status))
+        return 2
+    cookie_report = inspect_cookie_file(cookie_path)
+    if cookie_report.get("status") != "READY":
+        print("CHECKOUT COST AUDIT FAILED")
+        print("cookie_file          : {}".format(cookie_report.get("status")))
+        return 2
+    account = check_account_cookie(cookie_path)
+    if account.get("authentication") != "VALID":
+        print("CHECKOUT COST AUDIT BLOCKED")
+        print("authentication      : {}".format(account.get("authentication") or "UNVERIFIED"))
+        return 2
+    try:
+        checkout = fetch_cart_info(cookie_path, address, product.get("marketplace_product_id"))
+        saved = save_checkout_cost_snapshot(database, product["id"], checkout)
+    except (CheckoutPageError, OSError, ValueError) as exc:
+        print("CHECKOUT COST AUDIT FAILED")
+        print("reason               : {}".format(str(exc)[:240]))
+        print("Cart mutation        : NOT EXECUTED")
+        print("Order / payment      : NOT EXECUTED")
+        return 2
+    result = saved["calculation"]
+    print("CHECKOUT COST AUDIT")
+    print("Product              : {}".format(product.get("product_name")))
+    print("Cart ID              : {}".format(checkout.get("cart_id") or "NOT_RETURNED"))
+    print("Snapshot ID          : {}".format(saved["id"]))
+    print("Product subtotal     : {}".format(result["components"]["product_subtotal"]["amount"]))
+    print("Shipping selected    : {}".format(result["components"]["shipping_selected"]["amount"]))
+    print("Shipping insurance   : {}".format(result["components"]["shipping_insurance"]["amount"]))
+    print("Purchase protection  : {}".format(result["components"]["purchase_protection"]["amount"]))
+    print("Service fee          : {}".format(result["components"]["service_fee"]["amount"]))
+    print("Gateway fee          : EXCLUDED (payment not selected/verified)")
+    print("Observed grand total : {}".format(result["components"]["observed_grand_total"]["amount"]))
+    print("Estimated total      : {}".format(result["estimated_total"]["amount"]))
+    print("Estimate status      : {}".format(result["estimate_status"]))
+    print("Missing components  : {}".format(", ".join(result["missing_components"]) or "NONE"))
+    print("Cart mutation        : NOT EXECUTED")
+    print("Order / payment      : NOT EXECUTED")
+    return 0
+
+
 def menu():
     while True:
         print("\n" + "=" * 42)
@@ -697,6 +750,10 @@ def main():
     cart_sync.add_argument("product_id", type=int)
     cart_sync.add_argument("--file", required=True, help="Local Tokopedia cookie file")
     cart_sync.add_argument("--address-file", required=True, help="Path to AddressProfile.json")
+    cost_audit = sub.add_parser("checkout-cost-audit", help="Capture a read-only checkout cost snapshot; does not place an order")
+    cost_audit.add_argument("product_id", type=int)
+    cost_audit.add_argument("--file", required=True, help="Local Tokopedia cookie file")
+    cost_audit.add_argument("--address-file", required=True, help="Path to AddressProfile.json")
     product_priority = sub.add_parser("product-priority", help="Rank catalog products using explainable PDP signals")
     product_priority.add_argument("--limit", type=int, default=20, help="Maximum ranked products (default: 20)")
     product_variants = sub.add_parser("product-variants", help="Inspect saved PDP variant groups, options, and child products")
@@ -753,6 +810,8 @@ def main():
                                args.quantity, args.variant_product_id)
     elif args.command == "cart-sync":
         return run_cart_sync(args.file, args.product_id, args.address_file)
+    elif args.command == "checkout-cost-audit":
+        return run_checkout_cost_audit(args.file, args.product_id, args.address_file)
     elif args.command == "product-priority":
         return run_product_priority(max(0, args.limit))
     elif args.command == "product-variants":

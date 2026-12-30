@@ -26,6 +26,73 @@ def _as_text(value):
     return str(value) if value not in (None, "") else ""
 
 
+
+def _extract_checkout_cost_source(data, product):
+    """Return an allowlisted, privacy-safe subset of checkout cost observations."""
+    data = data if isinstance(data, dict) else {}
+    product = product if isinstance(product, dict) else {}
+    shipping = []
+    for logistic in data.get("logistic") or []:
+        if not isinstance(logistic, dict):
+            continue
+        options = [item for item in (logistic.get("shipping_options") or [])
+                   if isinstance(item, dict)]
+        for option in options:
+            children = [child for child in (option.get("children") or [])
+                        if isinstance(child, dict)]
+            selected_children = [child for child in children if child.get("is_selected") is True]
+            selected = selected_children or ([option] if option.get("is_selected") is True else [])
+            for choice in selected:
+                insurance = choice.get("insurance") if isinstance(choice.get("insurance"), dict) else {}
+                shipping.append({
+                    "name": choice.get("name") or choice.get("title") or "",
+                    "normal_price": choice.get("normal_price"),
+                    "sale_price": choice.get("sale_price"),
+                    "is_use_promo": choice.get("is_use_promo"),
+                    "insurance": {
+                        "is_selected": insurance.get("is_selected"),
+                        "must_insurance": insurance.get("must_insurance"),
+                        "price": insurance.get("price"),
+                    },
+                })
+
+    summary = data.get("price_summary") if isinstance(data.get("price_summary"), dict) else {}
+    grand_total = summary.get("grand_total") if isinstance(summary.get("grand_total"), dict) else {}
+    components = []
+    for component in summary.get("price_component") or []:
+        if not isinstance(component, dict):
+            continue
+        components.append({
+            "label": component.get("text") or "",
+            "final_price": component.get("final_price"),
+            "slashed_price": component.get("slashed_price"),
+        })
+
+    promo = data.get("promo") if isinstance(data.get("promo"), dict) else {}
+    protection = product.get("purchase_protection_plan_data")
+    if not isinstance(protection, dict):
+        protection = {}
+    return {
+        "currency": "IDR",
+        "unit_price": product.get("product_price"),
+        "original_unit_price": product.get("product_original_price"),
+        "quantity": product.get("product_quantity"),
+        "shipping_options_selected": shipping,
+        "purchase_protection": {
+            "is_selected": protection.get("is_selected"),
+            "protection_price": protection.get("protection_price"),
+        },
+        "promo_observations": {
+            "total_discount_amount": promo.get("total_discount_amount"),
+            "total_shipping_discount": promo.get("total_shipping_discount"),
+        },
+        "price_components": components,
+        "observed_grand_total": grand_total.get("price"),
+        "observed_grand_total_text": grand_total.get("text") or "",
+        "source": "marketplace_checkout_page",
+    }
+
+
 def extract_cart_info(payload, expected_product_id):
     """Extract one matching cart row from a checkout-page GraphQL response."""
     first = _first_payload(payload)
@@ -89,6 +156,7 @@ def extract_cart_info(payload, expected_product_id):
                             "variant_description": variant.get("variant_description") or "",
                             "variant_name": variant.get("variant_name") or [],
                             "source": "marketplace_checkout_page",
+                            "checkout_cost_source": _extract_checkout_cost_source(data, item),
                         }
                         required_fields = ("cart_id", "product_id", "quantity", "shop_id", "warehouse_id")
                         if all(record.get(key) not in (None, "") for key in required_fields):
