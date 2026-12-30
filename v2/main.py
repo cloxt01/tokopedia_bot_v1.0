@@ -62,7 +62,14 @@ def run_cookie_api(path, url):
                       if isinstance(item, dict) and item.get("value") is not None]
             print("  - {}: {}".format(variant.get("name") or "Variant",
                                       ", ".join(str(value) for value in values) or "NO_OPTIONS_RETURNED"))
-        if metadata.get("component_diagnostics"):\n            print("PDP components       :")\n            for item in metadata["component_diagnostics"]:\n                print("  - {} [{}] fields={}".format(item.get("component"), item.get("type"), ",".join(item.get("data_fields", []))))\n        print("Note                 : Missing fields are not inferred; inspect PDP component fields if price/name are absent.")
+        if metadata.get("component_diagnostics"):
+            print("PDP components       :")
+            for item in metadata["component_diagnostics"]:
+                print("  - {} [{}] fields={}".format(
+                    item.get("component"), item.get("type"),
+                    ",".join(item.get("data_fields", []))
+                ))
+        print("Note                 : Missing fields are not inferred; inspect PDP component fields if price/name are absent.")
     return 0 if report["status"] == "API_OK" else 2
 
 
