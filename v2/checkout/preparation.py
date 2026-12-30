@@ -2,7 +2,10 @@
 import json
 from pathlib import Path
 
-from product.stock_checker import evaluate_stock
+if __package__ and __package__.startswith("v2."):
+    from ..product.stock_checker import evaluate_stock
+else:
+    from product.stock_checker import evaluate_stock
 
 
 def load_json_profile(path):
