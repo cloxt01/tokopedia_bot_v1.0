@@ -129,3 +129,23 @@ Weights are rebalanced across signals that are actually available. Missing value
 
 This ranking is a screening aid, not a guarantee of sales, margin, stock, or product quality. PDP checks remain read-only; no cart, checkout, or purchase action is performed.
 
+## V2 CLI — Price Monitoring & Change Detection
+
+Every successful `product-check` appends a read-only PDP snapshot to the local SQLite history. Previous snapshots are preserved; the current catalog row remains the latest view.
+
+```powershell
+# Refresh PDP data and append a snapshot
+python v2/main.py product-check 1 --file "C:\\path\\to\\cookie.txt"
+
+# Inspect newest snapshots
+python v2/main.py product-history 1
+python v2/main.py product-history 1 --limit 50
+
+# Compare the two latest snapshots
+python v2/main.py product-changes 1
+```
+
+The history tracks captured price/currency, rating, review count, sold label, availability, and the displayed stock field. Price deltas and percentages are calculated only when both prices are numeric and currencies match. A first snapshot is a baseline; change detection becomes meaningful after a later successful check. Existing PDP catalog state is used as the initial historical baseline when the next check runs.
+
+The displayed stock field is not treated as confirmed sellable inventory when Tokopedia's PDP does not confirm stock usage. History is local, append-only, and read-only with respect to Tokopedia; no cart, checkout, or purchase actions are performed.
+
