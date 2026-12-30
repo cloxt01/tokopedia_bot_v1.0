@@ -180,8 +180,18 @@ def _extract_payment_methods(data):
 
 
 
-def _extract_checkout_request_context(data):
+def _extract_checkout_request_context(data, product):
     """Capture the safe fields needed to replay payment-widget selection."""
+    product = product if isinstance(product, dict) else {}
+    protection = product.get("purchase_protection_plan_data")
+    protection = protection if isinstance(protection, dict) else {}
+    cart_id = str(product.get("cart_id") or "")
+    if not cart_id:
+        return {"orders": [], "promo": {}, "bonus": {"is_bonus": False}}
+    order_product = {
+        "cart_id": cart_id,
+        "is_ppp": protection.get("is_selected") is True,
+    }
     orders = []
     for logistic in data.get("logistic") or []:
         if not isinstance(logistic, dict) or not logistic.get("unique_id"):
@@ -203,6 +213,7 @@ def _extract_checkout_request_context(data):
         insurance = chosen.get("insurance") if isinstance(chosen.get("insurance"), dict) else {}
         orders.append({
             "unique_id": str(logistic["unique_id"]),
+            "products": [order_product],
             "shipping": {
                 "tts_id": str(chosen["tts_id"]),
                 "is_insurance": insurance.get("is_selected") is True,
@@ -290,7 +301,7 @@ def extract_cart_info(payload, expected_product_id):
                             "checkout_address": _extract_checkout_address(address_group),
                             "payment_methods": _extract_payment_methods(data),
                             "selected_payment_gateway": next((str(method.get("code") or "") for method in _extract_payment_methods(data) if method.get("preselect")), ""),
-                            "checkout_request_context": _extract_checkout_request_context(data),
+                            "checkout_request_context": _extract_checkout_request_context(data, item),
                             "checkout_cost_source": _extract_checkout_cost_source(data, item),
                         }
                         required_fields = ("cart_id", "product_id", "quantity", "shop_id", "warehouse_id")
