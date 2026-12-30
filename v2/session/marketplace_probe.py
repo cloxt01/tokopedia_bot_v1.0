@@ -9,6 +9,7 @@ import urllib.request
 from pathlib import Path
 
 from product.url_parser import parse_product_url
+from product.metadata import extract_product_metadata
 
 API_URL = "https://gql.tokopedia.com/graphql/PDPGetLayoutQuery"
 
@@ -20,8 +21,26 @@ class _NoRedirect(urllib.request.HTTPRedirectHandler):
 QUERY = """query PDPGetLayoutQuery($shopDomain: String, $productKey: String, $layoutID: String, $apiVersion: Float, $userLocation: pdpUserLocation, $extParam: String, $tokonow: pdpTokoNow, $deviceID: String) {
   pdpGetLayout(shopDomain: $shopDomain, productKey: $productKey, layoutID: $layoutID, apiVersion: $apiVersion, userLocation: $userLocation, extParam: $extParam, tokonow: $tokonow, deviceID: $deviceID) {
     requestID
+    name
     pdpSession
-    basicInfo { id: productID }
+    basicInfo { id: productID shopID shopName status url category { id name title } stats { countReview rating } txStats { countSold itemSoldFmt } }
+    components {
+      name
+      type
+      data {
+        ... on pdpDataProductContent {
+          name
+          price { value currency priceFmt slashPriceFmt discPercentage }
+          stock { useStock value stockWording }
+          variant { isVariant parentID }
+        }
+        ... on pdpDataProductVariant {
+          totalStockFmt
+          variants { productVariantID variantID name identifier option { productVariantOptionID value stock } }
+          children { productID price priceFmt optionID optionName productName stock { stock isBuyable stockWordingHTML } }
+        }
+      }
+    }
   }
 }"""
 
@@ -146,6 +165,7 @@ def probe_cookie_api(cookie_file, product_url, timeout=15):
         layout = data.get("pdpGetLayout", {}) if isinstance(data, dict) else {}
         basic = layout.get("basicInfo", {}) if isinstance(layout, dict) else {}
         product_id = basic.get("id") if isinstance(basic, dict) else None
+        metadata = extract_product_metadata(first, product_url)
         errors = first.get("errors") if isinstance(first, dict) else None
         safe_errors = []
         if isinstance(errors, list):
@@ -172,6 +192,7 @@ def probe_cookie_api(cookie_file, product_url, timeout=15):
             ),
             http_status=status,
             product_id=str(product_id) if product_id is not None else None,
+            product_metadata=metadata,
             graphql_errors=safe_errors,
             cookie_entries=count,
             cookie_sent=cookie_sent,
