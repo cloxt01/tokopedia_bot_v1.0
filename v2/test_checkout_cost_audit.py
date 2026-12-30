@@ -66,7 +66,45 @@ class CheckoutCostAuditTests(unittest.TestCase):
         self.assertEqual(result["components"]["aggregate_voucher_discount"]["amount"], 25000)
         self.assertEqual(result["components"]["aggregate_shipping_discount"]["amount"], 5000)
         self.assertEqual(result["components"]["product_discount_observed"]["amount"], 0)
-        self.assertEqual(result["estimated_total"]["amount"], 110000)
+        self.assertEqual(result["estimated_total"]["amount"], 85000)
+
+
+    def test_deduplicates_same_gateway_service_fee_and_applies_voucher_once(self):
+        result = calculate_checkout_cost({
+            "unit_price": 69800, "original_unit_price": 69800, "quantity": 1,
+            "shipping_options_selected": [{
+                "normal_price": 15500, "sale_price": 0,
+                "insurance": {"is_selected": True, "price": 600},
+            }],
+            "purchase_protection": {"is_selected": True, "protection_price": 4500},
+            "price_components": [{"label": "Biaya Layanan", "final_price": 2500}],
+            "selected_payment_gateway": {
+                "code": "ALFAMART", "fee": 2500,
+                "fee_details": [{"title": "Biaya Layanan", "amount": 2500}],
+            },
+            "promo_observations": {
+                "total_discount_amount": 13960, "total_shipping_discount": 15500,
+            },
+            "observed_grand_total": 63440,
+        })
+        self.assertEqual(result["components"]["gateway_fee_duplicate_of_service_fee"]["status"], "DETECTED")
+        self.assertEqual(result["components"]["voucher_discount_applied"]["amount"], 13960)
+        self.assertEqual(result["estimated_total"]["amount"], 63440)
+        self.assertEqual(result["components"]["aggregate_shipping_discount"]["amount"], 15500)
+
+    def test_does_not_deduct_voucher_when_item_markdown_is_already_applied(self):
+        result = calculate_checkout_cost({
+            "unit_price": 90000, "original_unit_price": 100000, "quantity": 1,
+            "shipping_options_selected": [{
+                "normal_price": 0, "sale_price": 0,
+                "insurance": {"is_selected": False},
+            }],
+            "purchase_protection": {"is_selected": False},
+            "price_components": [{"label": "Biaya Layanan", "final_price": 0}],
+            "promo_observations": {"total_discount_amount": 5000},
+        })
+        self.assertEqual(result["components"]["voucher_discount_applied"]["amount"], 0)
+        self.assertEqual(result["estimated_total"]["amount"], 90000)
 
     def test_cost_snapshots_are_append_only_and_readable(self):
         with tempfile.TemporaryDirectory() as directory:
