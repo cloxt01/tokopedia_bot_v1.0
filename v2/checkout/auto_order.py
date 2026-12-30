@@ -103,7 +103,9 @@ def evaluate_auto_order_plan(
     )
     add("total_cap_and_reconciliation", total_ok,
         "Observed and estimated totals match and remain within the configured cap."
-        if total_ok else "Checkout total is incomplete, mismatched, or above the configured cap.")
+        if total_ok else "Checkout total blocked: status={}, estimated={}, observed={}, cap={}, missing={}.".format(
+            calculation.get("estimate_status"), estimated, observed, total_cap,
+            ",".join(calculation.get("missing_components") or []) or "NONE"))
 
     # Explicit no-voucher policy: never authorize a checkout with a selected
     # voucher or an observed aggregate promotion. Automatic discounts may also
@@ -124,10 +126,28 @@ def evaluate_auto_order_plan(
             and not promo.get("attempted_promotion_payment_code")
             and discount == 0 and shipping_discount == 0
         )
+        reasons = []
+        if strategy != "none":
+            reasons.append("unsupported strategy: " + str(strategy))
+        if not isinstance(vouchers, list):
+            reasons.append("selected voucher metadata unavailable")
+        elif vouchers:
+            reasons.append("selected voucher present")
+        if promo.get("is_user_selected_voucher") is not False:
+            reasons.append("voucher selection state unknown or selected")
+        if promo.get("attempted_promotion_payment_code"):
+            reasons.append("promotion payment code present")
+        if discount is None:
+            reasons.append("aggregate voucher discount unavailable")
+        elif discount != 0:
+            reasons.append("aggregate voucher discount: {}".format(discount))
+        if shipping_discount is None:
+            reasons.append("aggregate shipping discount unavailable")
+        elif shipping_discount != 0:
+            reasons.append("aggregate shipping discount: {}".format(shipping_discount))
         add("voucher_policy", no_voucher,
             "No selected voucher or aggregate promotion observed."
-            if no_voucher else
-            "Voucher strategy unsupported or no-promotion evidence missing/contradictory.")
+            if no_voucher else "; ".join(reasons) or "No-promotion evidence contradictory.")
 
     max_age = _positive_int(policy.get("max_evidence_age_seconds"))
     captured = _timestamp(snapshot.get("captured_at") or snapshot.get("verified_at"))
