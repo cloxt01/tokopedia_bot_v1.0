@@ -51,9 +51,10 @@ def _observation(value, buyable=None, availability=None):
 
 
 def _variant_observations(snapshot):
-    children = _metadata(snapshot).get("variant_children")
+    metadata = _metadata(snapshot)
+    children = metadata.get("variant_children")
     if not isinstance(children, list):
-        return {}
+        children = []
     result = {}
     for index, child in enumerate(children):
         if not isinstance(child, dict):
@@ -69,6 +70,28 @@ def _variant_observations(snapshot):
             "name": child.get("name") or child.get("option_name") or identity,
             **_observation(quantity_source, buyable=buyable),
         }
+    # Some PDP responses expose option stock but omit child product records.
+    if not result:
+        groups = metadata.get("variants")
+        if isinstance(groups, list):
+            for group_index, group in enumerate(groups):
+                if not isinstance(group, dict):
+                    continue
+                group_name = group.get("identifier") or group.get("name") or str(group_index)
+                options = group.get("options")
+                if not isinstance(options, list):
+                    continue
+                for option_index, option in enumerate(options):
+                    if not isinstance(option, dict):
+                        continue
+                    value = option.get("value")
+                    if value is None:
+                        continue
+                    identity = "option:{}:{}".format(group_name, value)
+                    result[identity] = {
+                        "name": "{} / {}".format(group.get("name") or "Variant", value),
+                        **_observation(option.get("stock")),
+                    }
     return result
 
 
