@@ -137,14 +137,25 @@ def add_product_to_cart(database_path, product, cookie_file, address, quantity=1
 
     selected_id = str(variant_product_id or parent_id)
     allowed_ids = {parent_id}
+    child_ids = set()
+    child_buyability = {}
     for component in layout_data.get("components") or []:
         data = component.get("data") if isinstance(component, dict) else None
         if isinstance(data, dict):
             for child in data.get("children") or []:
                 if isinstance(child, dict) and child.get("productID") is not None:
-                    allowed_ids.add(str(child["productID"]))
-    if selected_id not in allowed_ids:
+                    child_id = str(child["productID"])
+                    allowed_ids.add(child_id)
+                    child_ids.add(child_id)
+                    stock_info = child.get("stock") or {}
+                    if isinstance(stock_info, dict) and isinstance(stock_info.get("isBuyable"), bool):
+                        child_buyability[child_id] = stock_info["isBuyable"]
+    if child_ids and not variant_product_id:
+        raise AddToCartError("Produk memiliki varian; pilih child product ID dari product-variants.")
+    if selected_id not in allowed_ids or (child_ids and selected_id not in child_ids):
         raise AddToCartError("Variant product ID tidak ditemukan pada PDP produk ini.")
+    if child_buyability.get(selected_id) is False:
+        raise AddToCartError("Varian yang dipilih dilaporkan tidak dapat dibeli oleh PDP.")
 
     data_result = _graphql(cookie, "PDPGetDataP2", DATA_QUERY, {
         "affiliate": None, "productID": parent_id, "pdpSession": pdp_session,
