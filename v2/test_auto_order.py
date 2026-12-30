@@ -23,7 +23,14 @@ class AutoOrderPlanTests(unittest.TestCase):
             "checkout_address": {
                 "address_id": "addr-1", "district_id": "dist-1", "postal_code": "15111"
             },
-            "checkout_request_context": {"orders": [{"shipping": {"tts_id": "ship-1"}}]},
+            "checkout_request_context": {
+                "orders": [{"shipping": {"tts_id": "ship-1"}}],
+                "promo": {
+                    "is_user_selected_voucher": True,
+                    "attempted_promotion_payment_code": "",
+                    "selected_voucher_meta": [],
+                },
+            },
         }
         self.cost = {"calculation": {
             "estimate_status": "COMPLETE", "currency": "IDR",
