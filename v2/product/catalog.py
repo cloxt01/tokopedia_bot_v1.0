@@ -1,6 +1,7 @@
 """Local-only product catalog. Product facts are entered and verified manually."""
 import json
 import sqlite3
+from contextlib import closing
 from datetime import datetime, timezone
 from pathlib import Path
 from urllib.parse import urlunparse
@@ -35,45 +36,46 @@ def save_product(database_path, url, name, price, variants=None, availability="u
 
     path = Path(database_path)
     path.parent.mkdir(parents=True, exist_ok=True)
-    with sqlite3.connect(str(path)) as connection:
-        connection.execute("""
-            CREATE TABLE IF NOT EXISTS products (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                product_url TEXT NOT NULL UNIQUE,
-                shop_slug TEXT NOT NULL,
-                product_slug TEXT NOT NULL,
-                product_name TEXT NOT NULL,
-                price INTEGER NOT NULL,
-                variants_json TEXT NOT NULL,
-                availability TEXT NOT NULL,
-                source TEXT NOT NULL,
-                created_at TEXT NOT NULL,
-                updated_at TEXT NOT NULL
-            )
-        """)
-        now = datetime.now(timezone.utc).isoformat()
-        connection.execute("""
-            INSERT INTO products (
-                product_url, shop_slug, product_slug, product_name, price,
-                variants_json, availability, source, created_at, updated_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, 'MANUAL', ?, ?)
-            ON CONFLICT(product_url) DO UPDATE SET
-                shop_slug=excluded.shop_slug,
-                product_slug=excluded.product_slug,
-                product_name=excluded.product_name,
-                price=excluded.price,
-                variants_json=excluded.variants_json,
-                availability=excluded.availability,
-                source='MANUAL',
-                updated_at=excluded.updated_at
-        """, (
-            canonical_url, parsed["shop_slug"], parsed["product_slug"], clean_name,
-            price, json.dumps(clean_variants, ensure_ascii=False), availability,
-            now, now
-        ))
-        row = connection.execute(
-            "SELECT id FROM products WHERE product_url = ?", (canonical_url,)
-        ).fetchone()
+    with closing(sqlite3.connect(str(path))) as connection:
+        with connection:
+            connection.execute("""
+                CREATE TABLE IF NOT EXISTS products (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    product_url TEXT NOT NULL UNIQUE,
+                    shop_slug TEXT NOT NULL,
+                    product_slug TEXT NOT NULL,
+                    product_name TEXT NOT NULL,
+                    price INTEGER NOT NULL,
+                    variants_json TEXT NOT NULL,
+                    availability TEXT NOT NULL,
+                    source TEXT NOT NULL,
+                    created_at TEXT NOT NULL,
+                    updated_at TEXT NOT NULL
+                )
+            """)
+            now = datetime.now(timezone.utc).isoformat()
+            connection.execute("""
+                INSERT INTO products (
+                    product_url, shop_slug, product_slug, product_name, price,
+                    variants_json, availability, source, created_at, updated_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, 'MANUAL', ?, ?)
+                ON CONFLICT(product_url) DO UPDATE SET
+                    shop_slug=excluded.shop_slug,
+                    product_slug=excluded.product_slug,
+                    product_name=excluded.product_name,
+                    price=excluded.price,
+                    variants_json=excluded.variants_json,
+                    availability=excluded.availability,
+                    source='MANUAL',
+                    updated_at=excluded.updated_at
+            """, (
+                canonical_url, parsed["shop_slug"], parsed["product_slug"], clean_name,
+                price, json.dumps(clean_variants, ensure_ascii=False), availability,
+                now, now
+            ))
+            row = connection.execute(
+                "SELECT id FROM products WHERE product_url = ?", (canonical_url,)
+            ).fetchone()
     return {
         "status": "SAVED",
         "product_id": row[0],
