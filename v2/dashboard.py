@@ -106,6 +106,8 @@ class Handler(BaseHTTPRequestHandler):
             if self.path == "/delete":
                 plan_id = int(data["id"][0])
                 with closing(connect()) as db:
+                    db.execute("CREATE TABLE IF NOT EXISTS reminders (plan_id INTEGER PRIMARY KEY, schedule TEXT NOT NULL)")
+                    db.execute("DELETE FROM reminders WHERE plan_id=?", (plan_id,))
                     db.execute("DELETE FROM plans WHERE id=?", (plan_id,))
                     db.commit()
                 self.send_response(303)
