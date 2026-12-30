@@ -4,6 +4,12 @@ import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
+import sys
+
+# Make the V2 package directory importable when tests run from the repo root.
+V2_DIR = Path(__file__).resolve().parent
+if str(V2_DIR) not in sys.path:
+    sys.path.insert(0, str(V2_DIR))
 
 from session.account_checker import check_account_cookie
 
