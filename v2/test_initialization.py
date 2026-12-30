@@ -2,7 +2,7 @@ import os
 import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 import json
 from core.environment import check_environment
 from session.cookie_manager import inspect_cookie_file
@@ -61,7 +61,7 @@ class InitializationTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             cookie = Path(tmp) / "cookie.txt"
             cookie.write_text("sid=secret-value; other=abc", encoding="utf-8")
-            fake_opener = unittest.mock.Mock()
+            fake_opener = Mock()
             fake_opener.open.return_value = FakeResponse()
             with patch("session.marketplace_probe.urllib.request.build_opener",
                        return_value=fake_opener):
