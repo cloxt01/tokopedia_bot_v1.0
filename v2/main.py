@@ -37,7 +37,32 @@ def run_session(path):
 
 def run_cookie_api(path, url):
     report = probe_cookie_api(path, url)
-    show(report, "TOKOPEDIA COOKIE API CHECK")
+    show({key: value for key, value in report.items() if key != "product_metadata"},
+         "TOKOPEDIA PRODUCT CHECK")
+    metadata = report.get("product_metadata")
+    if isinstance(metadata, dict):
+        print("\\nPRODUCT METADATA")
+        fields = (
+            ("Product", "product_name"), ("Product ID", "product_id"),
+            ("Shop", "shop_name"), ("Shop ID", "shop_id"),
+            ("Category", "category"), ("Price", "price_formatted"),
+            ("Currency", "currency"), ("Discount", "discount_percent"),
+            ("Stock", "stock"), ("Availability", "availability"),
+            ("Rating", "rating"), ("Reviews", "review_count"),
+            ("Sold", "sold_label"), ("Data status", "data_status"),
+            ("Source", "source"), ("Verified at", "verified_at"),
+        )
+        for label, key in fields:
+            value = metadata.get(key)
+            print("{:20} : {}".format(label, value if value is not None else "NOT_RETURNED"))
+        variants = metadata.get("variants") or []
+        print("Variants             : {}".format(len(variants)))
+        for variant in variants:
+            values = [item.get("value") for item in variant.get("options", [])
+                      if isinstance(item, dict) and item.get("value") is not None]
+            print("  - {}: {}".format(variant.get("name") or "Variant",
+                                      ", ".join(str(value) for value in values) or "NO_OPTIONS_RETURNED"))
+        print("Note                 : Data reflects only fields returned by the read-only PDP response.")
     return 0 if report["status"] == "API_OK" else 2
 
 
