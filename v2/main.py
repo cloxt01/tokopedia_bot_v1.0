@@ -15,7 +15,8 @@ from product.priority import rank_products
 from product.variants import inspect_product_variants
 from checkout.preparation import build_readiness, load_json_profile
 from cart.add_to_cart import add_product_to_cart, AddToCartError
-from cart.store import latest_cart
+from cart.checkout_page import fetch_cart_info, CheckoutPageError
+from cart.store import latest_cart, save_cart
 
 DATA_DIR = Path(__file__).resolve().parent / "data"
 
@@ -540,6 +541,65 @@ def run_add_to_cart(cookie_path, product_id, address_path, quantity=1, variant_p
     return 0
 
 
+
+def run_cart_sync(cookie_path, product_id, address_path):
+    """Read an existing marketplace cart and persist it without sending AddToCart mutation."""
+    database = DATA_DIR / "products.sqlite3"
+    product = get_product(database, product_id)
+    if product is None:
+        print("CART SYNC FAILED")
+        print("reason               : Catalog product {} was not found.".format(product_id))
+        return 2
+    address, address_status = load_json_profile(address_path)
+    if address_status != "LOADED":
+        print("CART SYNC FAILED")
+        print("address_profile      : {}".format(address_status))
+        return 2
+    cookie_report = inspect_cookie_file(cookie_path)
+    if cookie_report.get("status") != "READY":
+        print("CART SYNC FAILED")
+        print("cookie_file          : {}".format(cookie_report.get("status")))
+        return 2
+    account = check_account_cookie(cookie_path)
+    if account.get("authentication") != "VALID":
+        print("CART SYNC BLOCKED")
+        print("authentication      : {}".format(account.get("authentication") or "UNVERIFIED"))
+        return 2
+    try:
+        checkout = fetch_cart_info(
+            cookie_path, address, product.get("marketplace_product_id")
+        )
+        cart = {
+            "cart_id": checkout["cart_id"],
+            "product_id": checkout["product_id"],
+            "quantity": checkout["quantity"],
+            "shop_id": checkout["shop_id"],
+            "warehouse_id": checkout["warehouse_id"],
+            "notes": "",
+            "__typename": "CheckoutPageCartProductType",
+        }
+        saved = save_cart(
+            database, product["id"], account.get("account_id"), cart,
+            checkout_data=checkout
+        )
+    except (CheckoutPageError, OSError, ValueError) as exc:
+        print("CART SYNC FAILED")
+        print("reason               : {}".format(str(exc)[:240]))
+        print("Add to Cart mutation : NOT EXECUTED")
+        return 2
+    print("CART SYNC RESULT")
+    print("Product              : {}".format(product.get("product_name")))
+    print("Cart ID              : {}".format(cart["cart_id"]))
+    print("Marketplace Product  : {}".format(cart["product_id"]))
+    print("Quantity             : {}".format(cart["quantity"]))
+    print("Shop ID              : {}".format(cart["shop_id"]))
+    print("Warehouse ID         : {}".format(cart["warehouse_id"]))
+    print("Database record      : {}".format(saved["id"]))
+    print("Verification         : {}".format(saved["verification_status"]))
+    print("Add to Cart mutation : NOT EXECUTED")
+    return 0
+
+
 def menu():
     while True:
         print("\n" + "=" * 42)
@@ -632,6 +692,10 @@ def main():
     add_cart.add_argument("--address-file", required=True, help="Path to AddressProfile.json")
     add_cart.add_argument("--quantity", type=int, default=1)
     add_cart.add_argument("--variant-product-id", help="Verified child product ID from the PDP variant list")
+    cart_sync = sub.add_parser("cart-sync", help="Read an existing marketplace cart and save it without adding a product")
+    cart_sync.add_argument("product_id", type=int)
+    cart_sync.add_argument("--file", required=True, help="Local Tokopedia cookie file")
+    cart_sync.add_argument("--address-file", required=True, help="Path to AddressProfile.json")
     product_priority = sub.add_parser("product-priority", help="Rank catalog products using explainable PDP signals")
     product_priority.add_argument("--limit", type=int, default=20, help="Maximum ranked products (default: 20)")
     product_variants = sub.add_parser("product-variants", help="Inspect saved PDP variant groups, options, and child products")
@@ -686,6 +750,8 @@ def main():
     elif args.command == "add-to-cart":
         return run_add_to_cart(args.file, args.product_id, args.address_file,
                                args.quantity, args.variant_product_id)
+    elif args.command == "cart-sync":
+        return run_cart_sync(args.file, args.product_id, args.address_file)
     elif args.command == "product-priority":
         return run_product_priority(max(0, args.limit))
     elif args.command == "product-variants":
