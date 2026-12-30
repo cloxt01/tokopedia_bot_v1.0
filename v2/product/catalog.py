@@ -88,6 +88,7 @@ def apply_product_snapshot(database_path, product_id, metadata):
     }.get(metadata.get("availability"), "unknown")
     snapshot = json.dumps(metadata, ensure_ascii=False, separators=(",", ":"))
     now = datetime.now(timezone.utc).isoformat()
+    captured_at = metadata.get("verified_at") or now
     with closing(sqlite3.connect(str(database_path))) as connection:
         with connection:
             _ensure_schema(connection)
@@ -113,7 +114,7 @@ def apply_product_snapshot(database_path, product_id, metadata):
                     source, metadata_json
                 ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """, (
-                product_id, now, price, metadata.get("currency"),
+                product_id, captured_at, price, metadata.get("currency"),
                 metadata.get("rating"), metadata.get("review_count"),
                 metadata.get("sold_label"), availability,
                 None if metadata.get("stock") is None else str(metadata.get("stock")),
