@@ -116,11 +116,13 @@ def evaluate_auto_order_plan(
         vouchers = promo.get("selected_voucher_meta")
         aggregate = components.get("aggregate_voucher_discount") or {}
         discount = aggregate.get("amount") if isinstance(aggregate, dict) else None
+        shipping_promo = components.get("aggregate_shipping_discount") or {}
+        shipping_discount = shipping_promo.get("amount") if isinstance(shipping_promo, dict) else None
         no_voucher = (
             strategy == "none" and isinstance(vouchers, list) and not vouchers
             and promo.get("is_user_selected_voucher") is False
             and not promo.get("attempted_promotion_payment_code")
-            and discount == 0
+            and discount == 0 and shipping_discount == 0
         )
         add("voucher_policy", no_voucher,
             "No selected voucher or aggregate promotion observed."
