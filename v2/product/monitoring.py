@@ -1,8 +1,93 @@
 """Change detection for append-only, read-only PDP snapshots."""
+import json
+
+
+def _snapshot_metadata(snapshot):
+    raw = snapshot.get("metadata_json")
+    if isinstance(raw, dict):
+        return raw
+    if isinstance(raw, str):
+        try:
+            value = json.loads(raw)
+            return value if isinstance(value, dict) else {}
+        except (TypeError, ValueError):
+            return {}
+    return {}
+
+
+def _variant_identity(child, index):
+    product_id = child.get("product_id")
+    if product_id not in (None, ""):
+        return str(product_id)
+    option = child.get("option_name")
+    if isinstance(option, (list, dict)):
+        option = json.dumps(option, ensure_ascii=False, sort_keys=True)
+    return str(option or child.get("name") or "index-{}".format(index))
+
+
+def _variant_values(snapshot):
+    metadata = _snapshot_metadata(snapshot)
+    children = metadata.get("variant_children")
+    if not isinstance(children, list):
+        return {}
+    result = {}
+    for index, child in enumerate(children):
+        if not isinstance(child, dict):
+            continue
+        identity = _variant_identity(child, index)
+        stock = child.get("stock")
+        if isinstance(stock, dict):
+            stock_value = stock.get("stock")
+            buyable = stock.get("isBuyable")
+        else:
+            stock_value = stock
+            buyable = None
+        result[identity] = {
+            "name": child.get("name"),
+            "option_name": child.get("option_name"),
+            "price": child.get("price"),
+            "stock": stock_value,
+            "is_buyable": buyable,
+        }
+    return result
+
+
+def _variant_changes(previous, current):
+    old_variants = _variant_values(previous)
+    new_variants = _variant_values(current)
+    changes = []
+    for identity in sorted(set(old_variants) | set(new_variants)):
+        before = old_variants.get(identity)
+        after = new_variants.get(identity)
+        if before is None or after is None:
+            changes.append({
+                "field": "variant[{}].presence".format(identity),
+                "before": before is not None,
+                "after": after is not None,
+                "kind": "CHANGED",
+            })
+            continue
+        for field in ("price", "stock", "is_buyable"):
+            old_value, new_value = before.get(field), after.get(field)
+            if old_value != new_value and (old_value is not None or new_value is not None):
+                change = {
+                    "field": "variant[{}].{}".format(identity, field),
+                    "before": old_value,
+                    "after": new_value,
+                    "kind": "CHANGED",
+                }
+                if (field == "price" and isinstance(old_value, (int, float))
+                        and not isinstance(old_value, bool)
+                        and isinstance(new_value, (int, float))
+                        and not isinstance(new_value, bool)):
+                    change["delta"] = new_value - old_value
+                    change["direction"] = "UP" if new_value > old_value else "DOWN"
+                changes.append(change)
+    return changes
 
 
 def compare_snapshots(previous, current):
-    """Describe observable field changes between two consecutive PDP snapshots."""
+    """Compare product-level fields and PDP-returned variant child fields."""
     changes = []
     if previous is None or current is None:
         return changes
@@ -38,6 +123,7 @@ def compare_snapshots(previous, current):
                 "field": field, "before": before,
                 "after": after, "kind": "CHANGED",
             })
+    changes.extend(_variant_changes(previous, current))
     return changes
 
 
