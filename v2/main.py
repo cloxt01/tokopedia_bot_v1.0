@@ -250,7 +250,7 @@ def run_product_changes(product_id):
             )
             line += " [{}]".format(change["direction"])
         print("- " + line)
-    print("Note                 : stock_value is a displayed PDP field, not confirmed sellable inventory.")
+    print("Note                 : variant prices/stocks are PDP-reported values; stock is not guaranteed sellable inventory.")
     return 0
 
 
