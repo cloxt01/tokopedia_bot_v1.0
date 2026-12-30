@@ -6,7 +6,8 @@ from session.cookie_manager import inspect_cookie_file
 from session.session_checker import inspect_session
 from session.marketplace_probe import probe_cookie_api
 from product.url_parser import parse_product_url
-from product.catalog import save_product, list_products, get_product, update_product, remove_product, apply_product_snapshot
+from product.catalog import save_product, list_products, get_product, get_product_history, update_product, remove_product, apply_product_snapshot
+from product.monitoring import latest_changes
 from product.priority import rank_products
 
 DATA_DIR = Path(__file__).resolve().parent / "data"
@@ -152,6 +153,61 @@ def run_product_priority(limit=20):
     return 0
 
 
+def run_product_history(product_id, limit=20):
+    product = get_product(DATA_DIR / "products.sqlite3", product_id)
+    if product is None:
+        print("Produk dengan ID {} tidak ditemukan.".format(product_id))
+        return 2
+    history = get_product_history(DATA_DIR / "products.sqlite3", product_id, limit=limit)
+    print("PRODUCT SNAPSHOT HISTORY #{}".format(product_id))
+    if not history:
+        print("Belum ada snapshot. Jalankan product-check untuk membuat baseline.")
+        return 0
+    print("{:<3} {:<32} {:>14}  {:<8} {:>7} {:>7}  {}".format(
+        "#", "CAPTURED AT", "PRICE", "CURRENCY", "RATING", "REVIEWS", "SOLD"
+    ))
+    for index, row in enumerate(history, 1):
+        print("{:<3} {:<32} {:>14}  {:<8} {:>7} {:>7}  {}".format(
+            index, (row.get("captured_at") or "")[:32],
+            "{:,}".format(row["price"]) if row.get("price") is not None else "-",
+            row.get("currency") or "-", row.get("rating") if row.get("rating") is not None else "-",
+            row.get("review_count") if row.get("review_count") is not None else "-",
+            row.get("sold_label") or "-"
+        ))
+    print("Snapshots shown      : {}".format(len(history)))
+    return 0
+
+
+def run_product_changes(product_id):
+    product = get_product(DATA_DIR / "products.sqlite3", product_id)
+    if product is None:
+        print("Produk dengan ID {} tidak ditemukan.".format(product_id))
+        return 2
+    history = get_product_history(DATA_DIR / "products.sqlite3", product_id, limit=2)
+    report = latest_changes(history)
+    print("PRODUCT CHANGE REPORT #{}".format(product_id))
+    if report["status"] == "BASELINE_ONLY":
+        print("Status               : BASELINE_ONLY")
+        print("Belum ada snapshot pembanding. Jalankan product-check lagi setelah snapshot pertama.")
+        return 0
+    print("Status               : {}".format(report["status"]))
+    print("Previous captured    : {}".format(report["previous"].get("captured_at")))
+    print("Current captured     : {}".format(report["current"].get("captured_at")))
+    if not report["changes"]:
+        print("Tidak ada perubahan pada field yang dipantau.")
+        return 0
+    for change in report["changes"]:
+        line = "{}: {} -> {}".format(change["field"], change.get("before"), change.get("after"))
+        if change.get("delta") is not None:
+            line += " (delta {:+,}; {:+.2f}%)".format(
+                change["delta"], change["delta_percent"]
+            )
+            line += " [{}]".format(change["direction"])
+        print("- " + line)
+    print("Note                 : stock_value is a displayed PDP field, not confirmed sellable inventory.")
+    return 0
+
+
 def run_product_update(product_id, url, name, price, variants, clear_variants, availability):
     if all(value is None for value in (url, name, price, availability)) and not variants and not clear_variants:
         print("Tidak ada perubahan. Isi minimal satu opsi update.")
@@ -293,6 +349,11 @@ def main():
     product_check.add_argument("--file", required=True, help="Local Tokopedia cookie file")
     product_priority = sub.add_parser("product-priority", help="Rank catalog products using explainable PDP signals")
     product_priority.add_argument("--limit", type=int, default=20, help="Maximum ranked products (default: 20)")
+    product_history = sub.add_parser("product-history", help="Show append-only PDP snapshot history")
+    product_history.add_argument("product_id", type=int)
+    product_history.add_argument("--limit", type=int, default=20)
+    product_changes = sub.add_parser("product-changes", help="Compare the two latest PDP snapshots")
+    product_changes.add_argument("product_id", type=int)
     product_list = sub.add_parser("product-list", help="List products in the local catalog")
     product_show = sub.add_parser("product-show", help="Show one catalog product by local ID")
     product_show.add_argument("product_id", type=int)
@@ -329,6 +390,10 @@ def main():
         return run_product_check(args.file, args.product_id)
     elif args.command == "product-priority":
         return run_product_priority(max(0, args.limit))
+    elif args.command == "product-history":
+        return run_product_history(args.product_id, max(0, args.limit))
+    elif args.command == "product-changes":
+        return run_product_changes(args.product_id)
     elif args.command == "product-list":
         return run_product_list()
     elif args.command == "product-show":
