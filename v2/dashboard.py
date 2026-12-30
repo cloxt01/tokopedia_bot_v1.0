@@ -1,0 +1,100 @@
+"""Local-only purchase planning dashboard. No marketplace integration."""
+import json
+import sqlite3
+from contextlib import closing
+from html import escape
+from http.server import BaseHTTPRequestHandler, HTTPServer
+from pathlib import Path
+from urllib.parse import parse_qs
+from readiness import evaluate
+from priority import rank
+
+DB = Path(__file__).with_name("plans.sqlite3")
+
+
+def connect():
+    db = sqlite3.connect(DB)
+    db.execute("CREATE TABLE IF NOT EXISTS plans (id INTEGER PRIMARY KEY, data TEXT NOT NULL)")
+    return db
+
+
+def page():
+    with closing(connect()) as db:
+        plans = [json.loads(row[0]) for row in db.execute("SELECT data FROM plans ORDER BY id")]
+    rows = []
+    for item in rank(plans):
+        p = item["plan"]
+        cells = [p["product"], p["variant"], p["priority"], p["price"],
+                 ", ".join(item["issues"]) or "Siap"]
+        rows.append("<tr>" + "".join("<td>" + escape(str(c)) + "</td>" for c in cells) + "</tr>")
+    return """<!doctype html><html lang="id"><meta charset="utf-8">
+<title>V2 Planning</title><style>
+body{font:16px system-ui;max-width:900px;margin:40px auto;padding:16px;background:#f4f6fa;color:#182238}
+form,table{background:white;padding:16px;border-radius:12px;width:100%;box-sizing:border-box}
+label{display:block;margin:10px 0}input,button{font:inherit;padding:8px}td,th{padding:10px;text-align:left;border-bottom:1px solid #ddd}
+</style><h1>V2 · Purchase Planning</h1><p>Perencanaan lokal, tanpa koneksi marketplace.</p>
+<form method="post" action="/plans">
+<label>Produk <input name="product" required></label>
+<label>Varian <input name="variant" required></label>
+<label>Harga (Rp) <input name="price" type="number" min="0" required></label>
+<label>Anggaran (Rp) <input name="budget" type="number" min="0" required></label>
+<label>Saldo (Rp) <input name="balance" type="number" min="0" required></label>
+<label>Prioritas (1 tertinggi) <input name="priority" type="number" min="1" max="5" value="1" required></label>
+<label>Jadwal ISO (dengan zona waktu) <input name="schedule" placeholder="2027-01-01T12:00:00+07:00" required></label>
+<label><input type="checkbox" name="address_ready"> Alamat siap</label>
+<label><input type="checkbox" name="payment_ready"> Pembayaran siap</label>
+<button>Simpan rencana</button></form>
+<h2>Daftar rencana</h2><table><tr><th>Produk</th><th>Varian</th><th>Prioritas</th><th>Harga</th><th>Status</th></tr>
+""" + "".join(rows) + "</table></html>"
+
+
+class Handler(BaseHTTPRequestHandler):
+    def respond(self, status, body):
+        self.send_response(status)
+        self.send_header("Content-Type", "text/html; charset=utf-8")
+        self.end_headers()
+        self.wfile.write(body.encode("utf-8"))
+
+    def do_GET(self):
+        if self.path != "/":
+            self.respond(404, "Not found")
+            return
+        self.respond(200, page())
+
+    def do_POST(self):
+        if self.path != "/plans":
+            self.respond(404, "Not found")
+            return
+        # Reject cross-origin browser submissions.
+        origin = self.headers.get("Origin")
+        if origin and origin != "http://127.0.0.1:8765":
+            self.respond(403, "Forbidden")
+            return
+        try:
+            size = int(self.headers.get("Content-Length", "0"))
+            if not 0 < size <= 8192:
+                raise ValueError("Invalid request size")
+            data = parse_qs(self.rfile.read(size).decode("utf-8"))
+            p = {k: data[k][0] for k in ("product", "variant", "schedule")}
+            for k in ("price", "budget", "balance", "priority"):
+                p[k] = int(data[k][0])
+            for k in ("address_ready", "payment_ready"):
+                p[k] = k in data
+            if not 1 <= p["priority"] <= 5:
+                raise ValueError("Prioritas tidak valid")
+            if any(x for x in evaluate(p) if "ISO 8601" in x):
+                raise ValueError("Jadwal tidak valid")
+            with closing(connect()) as db:
+                db.execute("INSERT INTO plans(data) VALUES (?)", (json.dumps(p),))
+                db.commit()
+        except (KeyError, ValueError, UnicodeError):
+            self.respond(400, "Input tidak valid")
+            return
+        self.send_response(303)
+        self.send_header("Location", "/")
+        self.end_headers()
+
+
+if __name__ == "__main__":
+    print("Local dashboard: http://127.0.0.1:8765")
+    HTTPServer(("127.0.0.1", 8765), Handler).serve_forever()
