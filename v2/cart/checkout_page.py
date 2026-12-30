@@ -1,5 +1,6 @@
 """Read-only checkout-page lookup used to verify an Add to Cart mutation."""
 import json
+import os
 import urllib.error
 import urllib.request
 from datetime import datetime
@@ -144,6 +145,18 @@ def fetch_cart_info(cookie_file, address, expected_product_id, timeout=20):
         "X-Date": datetime.now().astimezone().strftime("%a, %d %b %Y %H:%M:%S %z"),
     }
     request = urllib.request.Request(API_URL, data=body, headers=headers, method="POST")
+    # Tokopedia checkout browser requests include a browser-device identifier.
+    # Prefer an explicit local environment value; otherwise reuse the cookie
+    # value if present. Never hardcode or print this identifier.
+    device_id = os.environ.get("TOKOPEDIA_BD_DEVICE_ID", "").strip()
+    if not device_id:
+        for pair in cookie.split(";"):
+            name, sep, value = pair.strip().partition("=")
+            if sep and name.lower() in ("bd_device_id", "bd-device-id"):
+                device_id = value.strip()
+                break
+    if device_id:
+        request.add_header("bd-device-id", device_id)
     request.add_header("Cookie", cookie)
     opener = urllib.request.build_opener(_NoRedirect())
     try:
