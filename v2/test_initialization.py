@@ -61,13 +61,15 @@ class InitializationTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             cookie = Path(tmp) / "cookie.txt"
             cookie.write_text("sid=secret-value; other=abc", encoding="utf-8")
-            with patch("session.marketplace_probe.urllib.request.urlopen",
-                       return_value=FakeResponse()) as mocked:
+            fake_opener = unittest.mock.Mock()
+            fake_opener.open.return_value = FakeResponse()
+            with patch("session.marketplace_probe.urllib.request.build_opener",
+                       return_value=fake_opener):
                 result = probe_cookie_api(
                     cookie,
                     "https://www.tokopedia.com/toko/produk?aff=tracking"
                 )
-            request = mocked.call_args.args[0]
+            request = fake_opener.open.call_args.args[0]
             self.assertEqual(request.full_url,
                 "https://gql.tokopedia.com/graphql/PDPGetLayoutQuery")
             self.assertEqual(result["status"], "API_OK")
@@ -79,7 +81,7 @@ class InitializationTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             cookie = Path(tmp) / "cookie.txt"
             cookie.write_text("sid=secret-value", encoding="utf-8")
-            with patch("session.marketplace_probe.urllib.request.urlopen") as mocked:
+            with patch("session.marketplace_probe.urllib.request.build_opener") as mocked:
                 result = probe_cookie_api(cookie, "https://example.com/a/b")
             mocked.assert_not_called()
             self.assertEqual(result["status"], "INVALID_PRODUCT_URL")
