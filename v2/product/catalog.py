@@ -27,8 +27,6 @@ def save_product(database_path, url, name, price, variants=None, availability="u
             clean_variants.append(value)
 
     # Drop affiliate/tracking query strings so the same product has one catalog key.
-    from urllib.parse import urlparse
-    parsed_url = urlparse(url.strip())
     canonical_url = urlunparse((
         "https", "www.tokopedia.com",
         "/{}/{}".format(parsed["shop_slug"], parsed["product_slug"]),
