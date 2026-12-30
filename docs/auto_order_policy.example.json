@@ -1,0 +1,6 @@
+{
+  "max_product_price": 100000,
+  "max_total": 150000,
+  "max_quantity": 1,
+  "max_evidence_age_seconds": 300
+}
