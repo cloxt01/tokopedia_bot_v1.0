@@ -1,7 +1,10 @@
 """Offline tests for checkout verification and cart persistence."""
 import tempfile
 import unittest
+import sys
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from cart.checkout_page import CheckoutPageError, extract_cart_info
 from cart.store import latest_cart, save_cart
