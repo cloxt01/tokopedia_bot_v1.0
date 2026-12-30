@@ -101,6 +101,11 @@ def _extract_checkout_cost_source(data, product):
         "selected_payment_gateway": {
             "code": selected_gateway,
             "fee": gateway_fee,
+            "fee_details": [
+                {"title": str(fee.get("title") or ""), "amount": fee.get("amount")}
+                for fee in (selected_method.get("fee_details") or [])
+                if isinstance(fee, dict)
+            ],
         } if selected_gateway else None,
         "price_components": components,
         "observed_grand_total": grand_total.get("price"),
