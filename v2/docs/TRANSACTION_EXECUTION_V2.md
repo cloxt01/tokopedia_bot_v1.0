@@ -93,11 +93,14 @@ python v2/main.py occ-capture --execution-id EXECUTION_UUID
 
 The command uses a persistent local browser profile, opens the Tokopedia
 checkout page, and waits for the user to click the checkout action. It observes
-the current `update_cart_v2`/`checkout` operations and legacy
-`update_cart_occ_multi`/`one_click_checkout` operations. On observing the
-final checkout mutation, it moves the authorized execution to
-`SUBMISSION_UNKNOWN`, captures a sanitized response, and stops. No cookies or
-authentication header values are exported. The user must stop before payment.
+`marketplace_checkout_page`, current `update_cart_v2`/`checkout` operations, and
+legacy `update_cart_occ_multi`/`one_click_checkout` operations. With an execution
+ID, it compares the live browser cart, product/variant, quantity, address hash,
+selected courier, payment gateway, and grand total against the authorized ledger.
+A mismatch blocks the final checkout mutation. On a matching final mutation,
+it moves the authorized execution to `SUBMISSION_UNKNOWN`, captures a sanitized
+response, and stops. No cookies or authentication header values are exported.
+The user must stop before payment.
 
 After independently verifying the actual order ID in Tokopedia order history:
 
