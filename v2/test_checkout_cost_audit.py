@@ -112,6 +112,20 @@ class CheckoutCostAuditTests(unittest.TestCase):
         self.assertEqual(result["components"]["voucher_discount_applied"]["amount"], 0)
         self.assertEqual(result["estimated_total"]["amount"], 90000)
 
+    def test_empty_gateway_fee_list_is_zero_but_missing_is_unknown(self):
+        if __package__:
+            from .cart.checkout_page import _extract_checkout_cost_source
+        else:
+            from cart.checkout_page import _extract_checkout_cost_source
+        product = {"product_price": 69800, "product_quantity": 1}
+        gateway = {"code": "BCAVA", "preselect": True, "fee_details": []}
+        data = {"payment_widget": {"gateway_list": [gateway]}}
+        source = _extract_checkout_cost_source(data, product)
+        self.assertEqual(source["selected_payment_gateway"]["fee"], 0)
+        del gateway["fee_details"]
+        source = _extract_checkout_cost_source(data, product)
+        self.assertIsNone(source["selected_payment_gateway"]["fee"])
+
     def test_no_voucher_checkout_90400(self):
         result = calculate_checkout_cost({
             "unit_price": 69800, "original_unit_price": 69800, "quantity": 1,
