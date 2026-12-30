@@ -1,4 +1,4 @@
-"""Local-only product catalog. Product facts are entered and verified manually."""
+"""Local SQLite catalog for manual entries and read-only Tokopedia PDP snapshots."""
 import json
 import sqlite3
 from contextlib import closing
