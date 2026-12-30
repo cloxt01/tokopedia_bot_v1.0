@@ -285,7 +285,8 @@ def extract_cart_info(payload, expected_product_id):
     )
 
 
-def fetch_cart_info(cookie_file, address, expected_product_id, timeout=20,\n                    selected_payment_method=None, checkout_request_context=None):
+def fetch_cart_info(cookie_file, address, expected_product_id, timeout=20,
+                    selected_payment_method=None, checkout_request_context=None):
     """Fetch checkout page and return only the cart row matching expected_product_id."""
     try:
         cookie, _ = _cookie_header(cookie_file)
