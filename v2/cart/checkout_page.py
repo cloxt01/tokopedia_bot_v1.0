@@ -60,6 +60,63 @@ def _as_text(value):
     return str(value) if value not in (None, "") else ""
 
 
+def extract_cart_info(payload, expected_product_id):
+    """Extract one matching cart row from a checkout-page GraphQL response."""
+    first = _first_payload(payload)
+    if first.get("errors"):
+        raise CheckoutPageError("GraphQL checkout page mengembalikan error.")
+    root = ((first.get("data") or {}).get("marketplace_checkout_page") or {})
+    data = root.get("data") or {}
+    if root.get("status") != "OK":
+        raise CheckoutPageError("Status checkout page bukan OK.")
+    if data.get("error_code") not in (None, 0, "0") or data.get("errors"):
+        raise CheckoutPageError("Checkout page melaporkan error pada data cart.")
+
+    expected = _as_text(expected_product_id)
+    for address_group in data.get("group_address") or []:
+        if not isinstance(address_group, dict):
+            continue
+        for shop_group in address_group.get("group_shop") or []:
+            if not isinstance(shop_group, dict):
+                continue
+            for safe_group in shop_group.get("group_shop_v2_saf") or []:
+                if not isinstance(safe_group, dict):
+                    continue
+                shop = safe_group.get("shop") or {}
+                warehouse = safe_group.get("warehouse") or {}
+                for detail in safe_group.get("cart_details") or []:
+                    if not isinstance(detail, dict):
+                        continue
+                    for item in detail.get("products") or []:
+                        if not isinstance(item, dict):
+                            continue
+                        product_id = _as_text(item.get("product_id") or item.get("product_id_int"))
+                        if product_id != expected:
+                            continue
+                        variant = item.get("variant_description_detail") or {}
+                        warehouse_id = _as_text(
+                            item.get("warehouse_id") or item.get("warehouse_id_int")
+                            or warehouse.get("warehouse_id") or warehouse.get("warehouse_id_int")
+                        )
+                        record = {
+                            "cart_id": _as_text(item.get("cart_id")),
+                            "product_id": product_id,
+                            "product_name": item.get("product_name") or "",
+                            "quantity": item.get("product_quantity"),
+                            "shop_id": _as_text(shop.get("shop_id") or shop.get("shop_id_int")),
+                            "warehouse_id": warehouse_id,
+                            "variant_description": variant.get("variant_description") or "",
+                            "variant_name": variant.get("variant_name") or [],
+                            "source": "marketplace_checkout_page",
+                        }
+                        required_fields = ("cart_id", "product_id", "quantity", "shop_id", "warehouse_id")
+                        if all(record.get(key) not in (None, "") for key in required_fields):
+                            return record
+    raise CheckoutPageError(
+        "Produk {} tidak ditemukan dengan identitas cart lengkap pada checkout page.".format(expected)
+    )
+
+
 def fetch_cart_info(cookie_file, address, expected_product_id, timeout=20):
     """Fetch checkout page and return only the cart row matching expected_product_id."""
     try:
@@ -124,59 +181,4 @@ def fetch_cart_info(cookie_file, address, expected_product_id, timeout=20):
     except (ValueError, UnicodeError):
         raise CheckoutPageError("Response checkout page bukan JSON yang valid.") from None
 
-    first = _first_payload(payload)
-    if first.get("errors"):
-        raise CheckoutPageError("GraphQL checkout page mengembalikan error.")
-    root = ((first.get("data") or {}).get("marketplace_checkout_page") or {})
-    data = root.get("data") or {}
-    if root.get("status") != "OK":
-        raise CheckoutPageError("Status checkout page bukan OK.")
-    if data.get("error_code") not in (None, 0, "0") or data.get("errors"):
-        raise CheckoutPageError("Checkout page melaporkan error pada data cart.")
-
-    expected = _as_text(expected_product_id)
-    matches = []
-    for address_group in data.get("group_address") or []:
-        if not isinstance(address_group, dict):
-            continue
-        for shop_group in address_group.get("group_shop") or []:
-            if not isinstance(shop_group, dict):
-                continue
-            for safe_group in shop_group.get("group_shop_v2_saf") or []:
-                if not isinstance(safe_group, dict):
-                    continue
-                shop = safe_group.get("shop") or {}
-                warehouse = safe_group.get("warehouse") or {}
-                for detail in safe_group.get("cart_details") or []:
-                    if not isinstance(detail, dict):
-                        continue
-                    for item in detail.get("products") or []:
-                        if not isinstance(item, dict):
-                            continue
-                        product_id = _as_text(item.get("product_id") or item.get("product_id_int"))
-                        if product_id != expected:
-                            continue
-                        variant = item.get("variant_description_detail") or {}
-                        warehouse_id = _as_text(
-                            item.get("warehouse_id") or item.get("warehouse_id_int")
-                            or warehouse.get("warehouse_id") or warehouse.get("warehouse_id_int")
-                        )
-                        record = {
-                            "cart_id": _as_text(item.get("cart_id")),
-                            "product_id": product_id,
-                            "product_name": item.get("product_name") or "",
-                            "quantity": item.get("product_quantity"),
-                            "shop_id": _as_text(shop.get("shop_id") or shop.get("shop_id_int")),
-                            "warehouse_id": warehouse_id,
-                            "variant_description": variant.get("variant_description") or "",
-                            "variant_name": variant.get("variant_name") or [],
-                            "source": "marketplace_checkout_page",
-                        }
-                        if all(record.get(key) not in (None, "") for key in
-                               ("cart_id", "product_id", "quantity", "shop_id", "warehouse_id")):
-                            matches.append(record)
-    if not matches:
-        raise CheckoutPageError(
-            "Produk {} tidak ditemukan dengan identitas cart lengkap pada checkout page.".format(expected)
-        )
-    return matches[0]
+    return extract_cart_info(payload, expected_product_id)
