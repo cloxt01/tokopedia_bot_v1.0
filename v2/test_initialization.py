@@ -8,6 +8,9 @@ from session.cookie_manager import inspect_cookie_file
 from session.session_checker import inspect_session
 from product.url_parser import parse_product_url
 from product.catalog import save_product
+from session.marketplace_probe import probe_cookie_api
+import json
+from unittest.mock import patch
 
 
 class InitializationTests(unittest.TestCase):
@@ -43,6 +46,44 @@ class InitializationTests(unittest.TestCase):
 
     def test_reject_other_host(self):
         self.assertFalse(parse_product_url("https://example.com/shop/product")["valid"])
+
+    def test_marketplace_probe_returns_product_id_without_claiming_auth(self):
+        class FakeResponse:
+            status = 200
+            def __enter__(self):
+                return self
+            def __exit__(self, *args):
+                return False
+            def read(self, size):
+                return json.dumps([{"data": {"pdpGetLayout": {
+                    "basicInfo": {"id": "123456789"}, "pdpSession": "opaque"
+                }}}]).encode("utf-8")
+
+        with tempfile.TemporaryDirectory() as tmp:
+            cookie = Path(tmp) / "cookie.txt"
+            cookie.write_text("sid=secret-value; other=abc", encoding="utf-8")
+            with patch("session.marketplace_probe.urllib.request.urlopen",
+                       return_value=FakeResponse()) as mocked:
+                result = probe_cookie_api(
+                    cookie,
+                    "https://www.tokopedia.com/toko/produk?aff=tracking"
+                )
+            request = mocked.call_args.args[0]
+            self.assertEqual(request.full_url,
+                "https://gql.tokopedia.com/graphql/PDPGetLayoutQuery")
+            self.assertEqual(result["status"], "API_OK")
+            self.assertEqual(result["product_id"], "123456789")
+            self.assertEqual(result["authentication"], "UNVERIFIED")
+            self.assertNotIn("secret-value", str(result))
+
+    def test_marketplace_probe_rejects_invalid_url_without_network(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            cookie = Path(tmp) / "cookie.txt"
+            cookie.write_text("sid=secret-value", encoding="utf-8")
+            with patch("session.marketplace_probe.urllib.request.urlopen") as mocked:
+                result = probe_cookie_api(cookie, "https://example.com/a/b")
+            mocked.assert_not_called()
+            self.assertEqual(result["status"], "INVALID_PRODUCT_URL")
 
     def test_save_manual_product(self):
         with tempfile.TemporaryDirectory() as tmp:
