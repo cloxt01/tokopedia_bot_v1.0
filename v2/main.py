@@ -62,6 +62,8 @@ def run_cookie_api(path, url):
                       if isinstance(item, dict) and item.get("value") is not None]
             print("  - {}: {}".format(variant.get("name") or "Variant",
                                       ", ".join(str(value) for value in values) or "NO_OPTIONS_RETURNED"))
+        print("Layout component count: {}".format(metadata.get("layout_component_count", "NOT_RETURNED")))
+        print("Layout fields        : {}".format(", ".join(metadata.get("layout_keys", [])) or "NOT_RETURNED"))
         if metadata.get("component_diagnostics"):
             print("PDP components       :")
             for item in metadata["component_diagnostics"]:
