@@ -1171,7 +1171,7 @@ def run_occ_capture(profile_dir=None, output_path=None, timeout_seconds=300):
     print("Capture saved        : {}".format(output_path))
     print("Cookie/auth headers  : NOT_EXPORTED")
     print("Payment              : MANUAL ONLY")
-    return 0 if checkout.get("response") else 1
+    return 0 if response else 1
 
 
 def run_transaction_status(execution_id, ledger_path=None):
