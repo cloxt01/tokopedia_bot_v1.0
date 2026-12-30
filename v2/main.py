@@ -7,6 +7,7 @@ from session.session_checker import inspect_session
 from session.marketplace_probe import probe_cookie_api
 from product.url_parser import parse_product_url
 from product.catalog import save_product, list_products, get_product, update_product, remove_product, apply_product_snapshot
+from product.priority import rank_products
 
 DATA_DIR = Path(__file__).resolve().parent / "data"
 
@@ -128,6 +129,26 @@ def run_product_show(product_id):
         print("Produk dengan ID {} tidak ditemukan.".format(product_id))
         return 2
     show({key: value for key, value in item.items() if key != "id"}, "PRODUCT DETAIL #{}".format(product_id))
+    return 0
+
+
+def run_product_priority(limit=20):
+    products = list_products(DATA_DIR / "products.sqlite3")
+    ranked = rank_products(products, limit=limit)
+    print("PRODUCT PRIORITY RANKING")
+    if not ranked:
+        print("Belum ada produk di katalog.")
+        return 0
+    print("{:<5} {:<8} {:>7}  {}".format("RANK", "LEVEL", "SCORE", "PRODUCT"))
+    for index, item in enumerate(ranked, 1):
+        print("{:<5} {:<8} {:>7.2f}  {} (ID {})".format(
+            index, item["priority"], item["score"],
+            item["product_name"][:52], item["product_id"]
+        ))
+        print("      signals: {}".format(", ".join(item["signals_used"]) or "none"))
+        print("      basis  : {}".format("; ".join(item["reasons"])))
+    print("Scoring note         : only available PDP signals are scored; missing values are excluded.")
+    print("Price note           : price is shown in catalog but not scored without a market benchmark.")
     return 0
 
 
@@ -270,6 +291,8 @@ def main():
     product_check = sub.add_parser("product-check", help="Check a catalog product against read-only Tokopedia PDP and save its snapshot")
     product_check.add_argument("product_id", type=int)
     product_check.add_argument("--file", required=True, help="Local Tokopedia cookie file")
+    product_priority = sub.add_parser("product-priority", help="Rank catalog products using explainable PDP signals")
+    product_priority.add_argument("--limit", type=int, default=20, help="Maximum ranked products (default: 20)")
     product_list = sub.add_parser("product-list", help="List products in the local catalog")
     product_show = sub.add_parser("product-show", help="Show one catalog product by local ID")
     product_show.add_argument("product_id", type=int)
@@ -304,6 +327,8 @@ def main():
 
     elif args.command == "product-check":
         return run_product_check(args.file, args.product_id)
+    elif args.command == "product-priority":
+        return run_product_priority(max(0, args.limit))
     elif args.command == "product-list":
         return run_product_list()
     elif args.command == "product-show":
