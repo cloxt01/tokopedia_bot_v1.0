@@ -1,0 +1,24 @@
+[
+  {
+    "product": "Produk A",
+    "variant": "Hitam",
+    "price": 100000,
+    "budget": 120000,
+    "balance": 150000,
+    "address_ready": true,
+    "payment_ready": true,
+    "schedule": "2027-01-01T12:00:00+07:00",
+    "priority": 1
+  },
+  {
+    "product": "Produk B",
+    "variant": "Putih",
+    "price": 200000,
+    "budget": 180000,
+    "balance": 250000,
+    "address_ready": true,
+    "payment_ready": true,
+    "schedule": "2027-01-01T12:05:00+07:00",
+    "priority": 2
+  }
+]
