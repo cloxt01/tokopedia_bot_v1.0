@@ -1,0 +1,93 @@
+import unittest
+from datetime import datetime, timezone
+
+if __package__:
+    from .checkout.auto_order import evaluate_auto_order_plan
+else:
+    from checkout.auto_order import evaluate_auto_order_plan
+
+
+class AutoOrderPlanTests(unittest.TestCase):
+    def setUp(self):
+        self.now = datetime(2026, 12, 31, 2, 0, tzinfo=timezone.utc)
+        self.product = {"marketplace_product_id": "6724267653"}
+        self.snapshot = {
+            "price": 69800, "stock_value": "3",
+            "captured_at": "2026-12-31T01:59:00+00:00",
+        }
+        self.checkout = {
+            "cart_id": "cart-1", "product_id": "6724267653", "quantity": 1,
+            "selected_payment_gateway": "BRIVA",
+            "checkout_address": {
+                "address_id": "addr-1", "district_id": "dist-1", "postal_code": "15111"
+            },
+            "checkout_request_context": {"orders": [{"shipping": {"tts_id": "ship-1"}}]},
+        }
+        self.cost = {"calculation": {
+            "estimate_status": "COMPLETE", "currency": "IDR",
+            "estimated_total": {"amount": 75000},
+            "components": {"observed_grand_total": {"amount": 75000}},
+        }}
+        self.policy = {
+            "max_product_price": 80000, "max_total": 100000,
+            "max_quantity": 2, "max_evidence_age_seconds": 600,
+        }
+        self.account = {"authentication": "VALID"}
+
+    def evaluate(self, **overrides):
+        args = {
+            "product": self.product, "latest_snapshot": self.snapshot,
+            "checkout": self.checkout, "cost_snapshot": self.cost,
+            "policy": self.policy, "account_report": self.account, "now": self.now,
+        }
+        args.update(overrides)
+        return evaluate_auto_order_plan(**args)
+
+    def test_ready_plan_never_submits_order_or_payment(self):
+        result = self.evaluate()
+        self.assertEqual("READY_FOR_TRANSACTION_AUTHORIZATION", result["status"])
+        self.assertEqual("NOT_EXECUTED", result["order_submission"])
+        self.assertEqual("NOT_EXECUTED", result["payment_execution"])
+
+    def test_blocks_price_above_cap(self):
+        snapshot = dict(self.snapshot, price=90000)
+        result = self.evaluate(latest_snapshot=snapshot)
+        self.assertEqual("BLOCKED", result["status"])
+        self.assertIn("product_price_cap", result["blocking_checks"])
+
+    def test_blocks_stock_below_quantity(self):
+        snapshot = dict(self.snapshot, stock_value="0")
+        result = self.evaluate(latest_snapshot=snapshot)
+        self.assertIn("stock", result["blocking_checks"])
+
+    def test_blocks_total_mismatch(self):
+        cost = {"calculation": {
+            "estimate_status": "COMPLETE", "estimated_total": {"amount": 74000},
+            "components": {"observed_grand_total": {"amount": 75000}},
+        }}
+        result = self.evaluate(cost_snapshot=cost)
+        self.assertIn("total_cap_and_reconciliation", result["blocking_checks"])
+
+    def test_blocks_stale_evidence(self):
+        snapshot = dict(self.snapshot, captured_at="2026-12-31T01:00:00+00:00")
+        result = self.evaluate(latest_snapshot=snapshot)
+        self.assertIn("evidence_freshness", result["blocking_checks"])
+
+    def test_blocks_unverified_account(self):
+        result = self.evaluate(account_report={"authentication": "UNVERIFIED"})
+        self.assertIn("account_authentication", result["blocking_checks"])
+
+    def test_blocks_unexpected_variant(self):
+        checkout = dict(self.checkout, product_id="999999")
+        result = self.evaluate(checkout=checkout)
+        self.assertIn("product_identity", result["blocking_checks"])
+
+    def test_allows_only_explicitly_configured_variant(self):
+        checkout = dict(self.checkout, product_id="999999")
+        policy = dict(self.policy, expected_variant_product_id="999999")
+        result = self.evaluate(checkout=checkout, policy=policy)
+        self.assertEqual("READY_FOR_TRANSACTION_AUTHORIZATION", result["status"])
+
+
+if __name__ == "__main__":
+    unittest.main()
