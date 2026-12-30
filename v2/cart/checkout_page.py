@@ -69,6 +69,18 @@ def _extract_checkout_cost_source(data, product):
         })
 
     promo = data.get("promo") if isinstance(data.get("promo"), dict) else {}
+    payment_methods = _extract_payment_methods(data)
+    selected_method = next((method for method in payment_methods if method.get("preselect")), None)
+    gateway_fee = None
+    selected_gateway = None
+    if selected_method:
+        selected_gateway = selected_method.get("code") or ""
+        fee_values = [
+            fee.get("amount") for fee in selected_method.get("fee_details") or []
+            if isinstance(fee.get("amount"), (int, float)) and not isinstance(fee.get("amount"), bool)
+        ]
+        if fee_values:
+            gateway_fee = sum(fee_values)
     protection = product.get("purchase_protection_plan_data")
     if not isinstance(protection, dict):
         protection = {}
@@ -86,6 +98,10 @@ def _extract_checkout_cost_source(data, product):
             "total_discount_amount": promo.get("total_discount_amount"),
             "total_shipping_discount": promo.get("total_shipping_discount"),
         },
+        "selected_payment_gateway": {
+            "code": selected_gateway,
+            "fee": gateway_fee,
+        } if selected_gateway else None,
         "price_components": components,
         "observed_grand_total": grand_total.get("price"),
         "observed_grand_total_text": grand_total.get("text") or "",
