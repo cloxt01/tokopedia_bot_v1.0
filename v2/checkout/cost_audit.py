@@ -107,7 +107,8 @@ def calculate_checkout_cost(source):
             continue
         label = str(component.get("label") or "")
         normalized = _normalize_label(label)
-        if "layanan" in normalized or "service fee" in normalized or "biaya administrasi" in normalized:
+        if ("layanan" in normalized or "service fee" in normalized
+                or "biaya administrasi" in normalized or "biaya jasa aplikasi" in normalized):
             amount = _amount(component.get("final_price"))
             if amount is not None:
                 service_components.append(amount)
