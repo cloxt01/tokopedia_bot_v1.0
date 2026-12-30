@@ -146,9 +146,9 @@ The first run opens a dedicated persistent browser profile under
 `v2/data/occ_browser_profile`. Sign in to Tokopedia in that browser yourself.
 On later runs, the browser profile remains local and can reuse its login session.
 Navigate to checkout and manually perform the checkout-page action you intend
-to observe. The capture tool records only `update_cart_v2` and `checkout`
-request/response metadata, then closes the browser after the checkout response
-or timeout.
+to observe. The capture tool records `marketplace_checkout_page`, `update_cart_v2`, and
+`checkout` request/response metadata (plus legacy OCC operations), then closes
+the browser after the final checkout response or timeout.
 
 The capture does not export cookies, `x-auth-*` values, authorization headers,
 payment instrument summaries, PIPO data, signatures, phone/email, or address
@@ -161,6 +161,9 @@ and return a `transaction_id`/payment redirect. It is not a harmless header
 probe. The capture command never clicks the page button itself; the user must
 operate the browser. It observes both the current `update_cart_v2`/`checkout`
 operations and the legacy `update_cart_occ_multi`/`one_click_checkout` pair.
+When `--execution-id` is supplied, the live browser checkout must match the
+prepared cart, product/variant, quantity, address hash, selected courier,
+payment gateway, and grand total. A mismatch blocks the final checkout mutation.
 A `transaction_id` is not treated as an order ID and is not proof that an order
 has been recorded. Stop before payment; OTP, PIN, and security confirmation
 remain manual.
