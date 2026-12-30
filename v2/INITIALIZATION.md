@@ -47,3 +47,15 @@ Gunakan perintah berikut untuk meminta data PDP secara read-only dan menampilkan
 Field yang dinormalisasi jika tersedia: nama produk, product ID, toko, shop ID, kategori, harga, diskon, stok, varian, rating, jumlah ulasan, dan label terjual. Field yang tidak dikembalikan ditampilkan sebagai `NOT_RETURNED` atau `UNKNOWN`, bukan ditebak.
 
 Setiap hasil diberi sumber `TOKOPEDIA_PDP_READ_ONLY` dan waktu pemeriksaan UTC. Harga dan stok dapat berubah sewaktu-waktu; hasil ini adalah snapshot saat request, bukan jaminan harga atau ketersediaan saat pembelian. Cookie hanya dikirim ke host GraphQL Tokopedia, tanpa mengikuti redirect.
+
+
+## Product Manager CLI
+
+Katalog produk lokal memakai SQLite di `v2/data/products.sqlite3`. Data dari `product-init` adalah input manual, bukan hasil verifikasi otomatis PDP.
+
+    python v2/main.py product-list
+    python v2/main.py product-show 1
+    python v2/main.py product-update 1 --name "Nama Baru" --price 25000
+    python v2/main.py product-remove 1
+
+Untuk menambah produk, gunakan `product-init` seperti pada README. Penghapusan meminta konfirmasi; tambahkan `--yes` untuk menjalankan tanpa prompt. ID produk adalah ID lokal katalog.
