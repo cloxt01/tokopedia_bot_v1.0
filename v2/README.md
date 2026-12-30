@@ -70,3 +70,12 @@ Use `product-check` to fetch the registered product URL with the read-only PDP q
 The command updates product name and price only when returned, stores marketplace ID, shop, category, currency, raw stock display, rating, reviews, sold label, data status, and verification timestamp. It stores the normalized PDP payload as a local snapshot. Availability is mapped to a catalog status only when the PDP parser can establish it; otherwise it remains `unknown`.
 
 Manual catalog edits reset the current PDP snapshot markers so the record does not present old marketplace data as the source of manually changed fields. A failed API request does not modify the catalog. PDP checks are read-only; they do not add to cart or place orders.
+
+
+### Inspect saved product variants
+
+After a successful `product-check`, inspect only the variant data returned by the saved PDP snapshot:
+
+    python v2/main.py product-variants 1
+
+The report separates manually entered catalog variants from PDP-returned groups, options, child products, and stock fields. Missing fields remain `NOT_RETURNED`; this command makes no network request.
