@@ -1140,23 +1140,31 @@ def run_occ_capture(profile_dir=None, output_path=None, timeout_seconds=300):
         print("reason               : {}".format(str(exc)[:240]))
         return 2
     operations = result.get("operations") or {}
-    checkout = operations.get("checkout") or {}
-    response = checkout.get("response") or {}
+    operation_name = next((
+        name for name in ("checkout", "one_click_checkout")
+        if (operations.get(name) or {}).get("response")
+    ), None)
+    observed = operations.get(operation_name) or {} if operation_name else {}
+    response = observed.get("response") or {}
     payload = response.get("json") if isinstance(response, dict) else None
     first = payload[0] if isinstance(payload, list) and payload else payload
-    checkout_data = (
-        ((first or {}).get("data") or {}).get("checkout")
-        if isinstance(first, dict) else None
-    )
+    root = (first.get("data") or {}) if isinstance(first, dict) else {}
+    checkout_data = root.get(operation_name) if operation_name else None
     if isinstance(checkout_data, dict):
         header = checkout_data.get("header") or {}
         data = checkout_data.get("data") or {}
         nested = data.get("data") or {}
         parameter = nested.get("parameter") or {}
+        if operation_name == "one_click_checkout":
+            payment_parameter = data.get("payment_parameter") or {}
+            redirect_param = payment_parameter.get("redirect_param") or {}
+            form_object = redirect_param.get("form_object") or {}
+            parameter = form_object.get("parameter") or {}
+        print("Operation            : {}".format(operation_name))
         print("Checkout HTTP        : {}".format(response.get("http_status")))
         print("Checkout status      : {}".format(checkout_data.get("status") or "UNKNOWN"))
         print("Checkout success     : {}".format(data.get("success", "UNKNOWN")))
-        print("Transaction ID       : {}".format(parameter.get("transaction_id") or "NOT_RETURNED"))
+        print("Transaction ID       : {}".format(parameter.get("transaction_id") or "NOT_EXPORTED_OR_NOT_RETURNED"))
         print("Request ID           : {}".format(header.get("request_id") or "NOT_RETURNED"))
         print("Order verification   : NOT_VERIFIED")
         print("Important            : transaction_id is not treated as order_id.")
