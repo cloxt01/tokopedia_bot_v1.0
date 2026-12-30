@@ -105,6 +105,28 @@ def evaluate_auto_order_plan(
         "Observed and estimated totals match and remain within the configured cap."
         if total_ok else "Checkout total is incomplete, mismatched, or above the configured cap.")
 
+    # Explicit no-voucher policy: never authorize a checkout with a selected
+    # voucher or an observed aggregate promotion. Automatic discounts may also
+    # trigger this conservative gate; do not invent an undiscounted total.
+    strategy = policy.get("voucher_strategy")
+    if strategy is not None:
+        context = checkout.get("checkout_request_context") or {}
+        promo = context.get("promo") if isinstance(context, dict) else None
+        promo = promo if isinstance(promo, dict) else {}
+        vouchers = promo.get("selected_voucher_meta")
+        aggregate = components.get("aggregate_voucher_discount") or {}
+        discount = aggregate.get("amount") if isinstance(aggregate, dict) else None
+        no_voucher = (
+            strategy == "none" and isinstance(vouchers, list) and not vouchers
+            and promo.get("is_user_selected_voucher") is False
+            and not promo.get("attempted_promotion_payment_code")
+            and discount == 0
+        )
+        add("voucher_policy", no_voucher,
+            "No selected voucher or aggregate promotion observed."
+            if no_voucher else
+            "Voucher strategy unsupported or no-promotion evidence missing/contradictory.")
+
     max_age = _positive_int(policy.get("max_evidence_age_seconds"))
     captured = _timestamp(snapshot.get("captured_at") or snapshot.get("verified_at"))
     age = (now - captured).total_seconds() if captured else None
