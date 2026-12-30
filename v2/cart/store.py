@@ -137,7 +137,11 @@ def update_cart_checkout_snapshot(database_path, product_id, checkout_data):
 
 def save_checkout_cost_snapshot(database_path, product_id, checkout_data):
     """Append a sanitized cost-audit snapshot; never mutates cart_records."""
-    from checkout.cost_audit import calculate_checkout_cost
+    try:
+        from ..checkout.cost_audit import calculate_checkout_cost
+    except ImportError:
+        # Script/discovery mode: v2 is the import root.
+        from checkout.cost_audit import calculate_checkout_cost
 
     if not isinstance(checkout_data, dict):
         raise ValueError("Checkout data is required for cost audit.")
