@@ -124,3 +124,38 @@ Possible outcomes:
 - `DATA_UNAVAILABLE`: PDP did not return usable stock information.
 
 Variant comparisons use the child product ID when available. Unknown or missing stock is not treated as zero and does not create a stock movement. The command verifies marketplace product identity before saving and makes no cart, checkout, or purchase request. Stock is a timestamped PDP observation, not a guarantee of checkout availability.
+
+
+### Checkout Preparation V2 (CLI, read-only)
+
+The first checkout module combines existing catalog/PDP observations with local cart and address profile files. It does not add items to a cart, change shipping/payment selections, submit an order, or make checkout mutations.
+
+Run from the repository root:
+
+```powershell
+python v2/main.py checkout-ready 2 `
+  --file "C:/path/to/cookie.txt" `
+  --cart-file "C:/path/to/cart_details.json" `
+  --address-file "C:/path/to/AddressProfile.json"
+```
+
+The command:
+- Reads the existing local catalog and newest PDP snapshot.
+- Checks local cookie-file readability and calls the existing read-only account authentication check.
+- Validates the cart profile fields (`cart_id`, `product_id`, `quantity`, `shop_id`, `warehouse_id`) and ensures its product ID matches the catalog product or a PDP-verified child variant.
+- Validates address profile completeness and coordinate ranges without printing recipient, street, or phone details.
+- Reports missing, stale-to-be-reviewed, or unknown evidence conservatively; no missing value is inferred.
+- Returns exit code 0 only when all current checks are READY; otherwise returns 2.
+
+Authentication must be confirmed by the account endpoint. A successful public PDP response or a readable cookie file alone is not proof of login. Product price and stock are point-in-time PDP observations and do not guarantee checkout availability.
+
+The command requires explicit local cart and address file paths because V1 profile locations vary by browser profile. It never prints cookie values or private address contents.
+
+Offline tests:
+
+```powershell
+python -m unittest v2.test_checkout_preparation -v
+python -m unittest discover -s v2 -p "test_*.py" -v
+```
+
+No purchase action is implemented in this module.
