@@ -20,6 +20,7 @@ from checkout.final_review import evaluate_final_checkout
 from checkout.preflight import evaluate_checkout_preflight
 from checkout.auto_order import evaluate_auto_order_plan
 from checkout.transaction_executor import TransactionExecutor, ExecutionError
+from occ.browser_capture import capture_checkout
 from cart.store import latest_cart, latest_checkout_cost_snapshot, save_cart, save_checkout_cost_snapshot, update_cart_checkout_snapshot
 
 DATA_DIR = Path(__file__).resolve().parent / "data"
@@ -1028,6 +1029,45 @@ def run_transaction_authorize(execution_id, ledger_path=None):
     return 0
 
 
+def run_occ_capture(profile_dir=None, output_path=None, timeout_seconds=300):
+    """Open a persistent browser session and passively capture the user's OCC click."""
+    profile_dir = profile_dir or DATA_DIR / "occ_browser_profile"
+    output_path = output_path or DATA_DIR / "occ_capture.json"
+    try:
+        result = capture_checkout(
+            profile_dir, output_path, timeout_seconds=timeout_seconds, headless=False
+        )
+    except (RuntimeError, ValueError, OSError) as exc:
+        print("OCC CAPTURE FAILED")
+        print("reason               : {}".format(str(exc)[:240]))
+        return 2
+    operations = result.get("operations") or {}
+    checkout = operations.get("checkout") or {}
+    response = checkout.get("response") or {}
+    payload = response.get("json") if isinstance(response, dict) else None
+    first = payload[0] if isinstance(payload, list) and payload else payload
+    checkout_data = (
+        ((first or {}).get("data") or {}).get("checkout")
+        if isinstance(first, dict) else None
+    )
+    if isinstance(checkout_data, dict):
+        header = checkout_data.get("header") or {}
+        data = checkout_data.get("data") or {}
+        nested = data.get("data") or {}
+        parameter = nested.get("parameter") or {}
+        print("Checkout HTTP        : {}".format(response.get("http_status")))
+        print("Checkout status      : {}".format(checkout_data.get("status") or "UNKNOWN"))
+        print("Checkout success     : {}".format(data.get("success", "UNKNOWN")))
+        print("Transaction ID       : {}".format(parameter.get("transaction_id") or "NOT_RETURNED"))
+        print("Request ID           : {}".format(header.get("request_id") or "NOT_RETURNED"))
+        print("Order verification   : NOT_VERIFIED")
+        print("Important            : transaction_id is not treated as order_id.")
+    print("Capture saved        : {}".format(output_path))
+    print("Cookie/auth headers  : NOT_EXPORTED")
+    print("Payment              : MANUAL ONLY")
+    return 0 if checkout.get("response") else 1
+
+
 def run_transaction_status(execution_id, ledger_path=None):
     ledger = TransactionExecutor(ledger_path or DATA_DIR / "transaction_executions.sqlite3")
     record = ledger.get(execution_id)
@@ -1165,6 +1205,10 @@ def main():
     transaction_status = sub.add_parser("transaction-status", help="Inspect a local transaction execution record")
     transaction_status.add_argument("execution_id")
     transaction_status.add_argument("--ledger-file", help="Optional local SQLite execution ledger path")
+    occ_capture = sub.add_parser("occ-capture", help="Open a persistent logged-in browser; manually click checkout while V2 captures sanitized OCC traffic and stops")
+    occ_capture.add_argument("--profile-dir", help="Local persistent Playwright browser profile")
+    occ_capture.add_argument("--output", help="Local sanitized OCC capture output JSON")
+    occ_capture.add_argument("--timeout", type=int, default=300, help="Maximum wait for the checkout response")
     final_checkout = sub.add_parser("final-checkout", help="Build a read-only final checkout review; never places an order or pays")
     final_checkout.add_argument("product_id", type=int)
     final_checkout.add_argument("--file", required=True, help="Local Tokopedia cookie file")
@@ -1245,6 +1289,8 @@ def main():
         return run_transaction_authorize(args.execution_id, args.ledger_file)
     elif args.command == "transaction-status":
         return run_transaction_status(args.execution_id, args.ledger_file)
+    elif args.command == "occ-capture":
+        return run_occ_capture(args.profile_dir, args.output, args.timeout)
     elif args.command == "final-checkout":
         return run_final_checkout(args.file, args.product_id, args.address_file, args.select)
     elif args.command == "product-priority":
