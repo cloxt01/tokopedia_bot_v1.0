@@ -49,7 +49,7 @@ def run_cookie_api(path, url):
             ("Currency", "currency"), ("Discount", "discount_percent"),
             ("Stock", "stock"), ("Availability", "availability"),
             ("Rating", "rating"), ("Reviews", "review_count"),
-            ("Sold", "sold_label"), ("Data status", "data_status"),
+            ("Sold", "sold_label"), ("Data status", "data_status"), ("Variant status", "variant_status"),
             ("Source", "source"), ("Verified at", "verified_at"),
         )
         for label, key in fields:
@@ -62,7 +62,7 @@ def run_cookie_api(path, url):
                       if isinstance(item, dict) and item.get("value") is not None]
             print("  - {}: {}".format(variant.get("name") or "Variant",
                                       ", ".join(str(value) for value in values) or "NO_OPTIONS_RETURNED"))
-        print("Note                 : Data reflects only fields returned by the read-only PDP response.")
+        if metadata.get("component_diagnostics"):\n            print("PDP components       :")\n            for item in metadata["component_diagnostics"]:\n                print("  - {} [{}] fields={}".format(item.get("component"), item.get("type"), ",".join(item.get("data_fields", []))))\n        print("Note                 : Missing fields are not inferred; inspect PDP component fields if price/name are absent.")
     return 0 if report["status"] == "API_OK" else 2
 
 
