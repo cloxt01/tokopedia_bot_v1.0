@@ -98,7 +98,7 @@ def _safe_response(response):
 
 def capture_checkout(
     profile_dir, output_path, checkout_url="https://www.tokopedia.com/cart/checkout",
-    timeout_seconds=300, headless=False,
+    timeout_seconds=300, headless=False, on_checkout_request=None,
 ):
     """Open a persistent local browser and passively observe the user's click."""
     try:
@@ -141,6 +141,7 @@ def capture_checkout(
             if not operation:
                 return
             name = operation["operationName"]
+            is_new = name not in captured
             captured.setdefault(name, {
                 "operation_name": name,
                 "url_path": parsed.path,
@@ -150,6 +151,13 @@ def capture_checkout(
                 "captured_at": datetime.now(timezone.utc).isoformat(),
                 "response": None,
             })
+            if is_new and name in ("checkout", "one_click_checkout") and on_checkout_request:
+                try:
+                    on_checkout_request(name)
+                    captured[name]["ledger_transition"] = "SUBMISSION_UNKNOWN"
+                except Exception as exc:
+                    captured[name]["ledger_transition_error"] = type(exc).__name__
+                    errors.append("Execution ledger transition failed: {}".format(type(exc).__name__))
 
         def on_response(response):
             request = response.request
