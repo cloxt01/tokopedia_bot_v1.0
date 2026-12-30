@@ -30,7 +30,7 @@ def mark_sent(plan):
 
 
 def send(plan, token, chat_id):
-    message = f"Pengingat rencana: {plan['product']} / {plan['variant']}\\nJadwal: {plan['schedule']}"
+    message = f"Pengingat rencana: {plan['product']} / {plan['variant']}\nJadwal: {plan['schedule']}"
     payload = json.dumps({"chat_id": chat_id, "text": message}).encode()
     request = Request(f"https://api.telegram.org/bot{token}/sendMessage",
                       data=payload, headers={"Content-Type": "application/json"})
