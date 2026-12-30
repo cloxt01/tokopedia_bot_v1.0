@@ -619,7 +619,7 @@ def _checkout_address_for_product(database, product_id, address_path=None):
 
 
 def run_checkout_cost_audit(cookie_path, product_id, address_path=None, select=None):
-    """Fetch checkout costs read-only, preferring the address captured in checkout."""
+    """Audit checkout costs; optional payment selection updates only checkout widget state."""
     database = DATA_DIR / "products.sqlite3"
     product = get_product(database, product_id)
     if product is None:
@@ -698,7 +698,7 @@ def run_checkout_cost_audit(cookie_path, product_id, address_path=None, select=N
 
 
 def run_payment_methods(cookie_path, product_id, address_path=None, select=None):
-    """Refresh checkout and list available payment gateways without selecting one."""
+    """List payment gateways or select one in checkout without placing an order."""
     database = DATA_DIR / "products.sqlite3"
     product = get_product(database, product_id)
     if product is None:
