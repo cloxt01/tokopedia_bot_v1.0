@@ -60,7 +60,7 @@ def page():
 body{font:16px system-ui;max-width:900px;margin:40px auto;padding:16px;background:#f4f6fa;color:#182238}
 form,table{background:white;padding:16px;border-radius:12px;width:100%;box-sizing:border-box}
 label{display:block;margin:10px 0}input,button{font:inherit;padding:8px}td,th{padding:10px;text-align:left;border-bottom:1px solid #ddd}
-</style><h1>V2 · Purchase Planning</h1><p>Perencanaan lokal, tanpa koneksi marketplace.</p>
+</style><h1>V2 · Purchase Planning — Jadwal WIB</h1><p>Perencanaan lokal, tanpa koneksi marketplace.</p>
 <form method="post" action="/plans">
 <label>Produk <input name="product" required></label>
 <label>Varian <input name="variant" required></label>
@@ -81,6 +81,7 @@ class Handler(BaseHTTPRequestHandler):
     def respond(self, status, body):
         self.send_response(status)
         self.send_header("Content-Type", "text/html; charset=utf-8")
+        self.send_header("Cache-Control", "no-store")
         self.end_headers()
         self.wfile.write(body.encode("utf-8"))
 
@@ -123,7 +124,7 @@ class Handler(BaseHTTPRequestHandler):
             return
         # Reject cross-origin browser submissions.
         origin = self.headers.get("Origin")
-        if origin and origin != "http://127.0.0.1:8765":
+        if origin and origin != "http://127.0.0.1:8766":
             self.respond(403, "Forbidden")
             return
         try:
@@ -174,5 +175,5 @@ class Handler(BaseHTTPRequestHandler):
 
 
 if __name__ == "__main__":
-    print("Local dashboard: http://127.0.0.1:8765")
-    HTTPServer(("127.0.0.1", 8765), Handler).serve_forever()
+    print("Local dashboard: http://127.0.0.1:8766")
+    HTTPServer(("127.0.0.1", 8766), Handler).serve_forever()
