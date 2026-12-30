@@ -93,6 +93,75 @@ def _extract_checkout_cost_source(data, product):
     }
 
 
+def _extract_checkout_address(address_group):
+    """Keep only fields needed to re-query the same selected checkout address."""
+    user = address_group.get("user_address") if isinstance(address_group, dict) else {}
+    if not isinstance(user, dict):
+        return None
+    fields = ("address_id", "district_id", "postal_code", "latitude", "longitude")
+    if any(user.get(key) in (None, "") for key in fields):
+        return None
+    return {
+        "address_id": str(user["address_id"]),
+        "address_name": str(user.get("address_name") or ""),
+        "district_id": int(user["district_id"]),
+        "postal_code": str(user["postal_code"]),
+        "latitude": str(user["latitude"]),
+        "longitude": str(user["longitude"]),
+    }
+
+
+def _extract_payment_methods(data):
+    """Return safe gateway metadata; never persist pipoData or payment tokens."""
+    widget = data.get("payment_widget") if isinstance(data, dict) else {}
+    if not isinstance(widget, dict):
+        return []
+    methods = []
+    for gateway in widget.get("gateway_list") or []:
+        if not isinstance(gateway, dict):
+            continue
+        fees = []
+        for fee in gateway.get("fee_details") or []:
+            if not isinstance(fee, dict):
+                continue
+            fees.append({
+                "code": str(fee.get("code") or ""),
+                "title": str(fee.get("title") or ""),
+                "amount": fee.get("amount"),
+                "slashed_amount": fee.get("slashed_amount"),
+                "show_slashed": fee.get("show_slashed") is True,
+            })
+        plans = []
+        for plan in gateway.get("installment_options") or []:
+            if not isinstance(plan, dict):
+                continue
+            plans.append({
+                "term": plan.get("term"),
+                "title": str(plan.get("title") or ""),
+                "is_disabled": plan.get("is_disabled") is True,
+                "fee_details": [
+                    {
+                        "title": str(fee.get("title") or ""),
+                        "amount": fee.get("amount"),
+                        "slashed_amount": fee.get("slashed_amount"),
+                    }
+                    for fee in (plan.get("fee_details") or [])
+                    if isinstance(fee, dict)
+                ],
+            })
+        methods.append({
+            "code": str(gateway.get("code") or ""),
+            "name": str(gateway.get("name") or ""),
+            "sub_name": str(gateway.get("sub_name") or ""),
+            "is_disabled": gateway.get("is_disabled") is True,
+            "preselect": gateway.get("preselect") is True,
+            "has_payment_plan": gateway.get("has_payment_plan") is True,
+            "fee_details": fees,
+            "installment_options": plans,
+        })
+    return methods
+
+
 def extract_cart_info(payload, expected_product_id):
     """Extract one matching cart row from a checkout-page GraphQL response."""
     first = _first_payload(payload)
@@ -156,6 +225,8 @@ def extract_cart_info(payload, expected_product_id):
                             "variant_description": variant.get("variant_description") or "",
                             "variant_name": variant.get("variant_name") or [],
                             "source": "marketplace_checkout_page",
+                            "checkout_address": _extract_checkout_address(address_group),
+                            "payment_methods": _extract_payment_methods(data),
                             "checkout_cost_source": _extract_checkout_cost_source(data, item),
                         }
                         required_fields = ("cart_id", "product_id", "quantity", "shop_id", "warehouse_id")
