@@ -2,6 +2,7 @@
 import json
 import sqlite3
 from contextlib import closing
+from datetime import datetime, timedelta, timezone
 from html import escape
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
@@ -10,6 +11,27 @@ from readiness import evaluate
 from priority import rank
 
 DB = Path(__file__).with_name("plans.sqlite3")
+WIB = timezone(timedelta(hours=7))
+
+
+def normalize_schedule(value):
+    """Accept local date/time as WIB; retain ISO API compatibility."""
+    when = datetime.fromisoformat(value)
+    if when.tzinfo is None:
+        when = when.replace(tzinfo=WIB)
+    return when.isoformat()
+
+
+def schedule_input(value):
+    """Convert stored timestamps to browser datetime-local format."""
+    try:
+        when = datetime.fromisoformat(value)
+        if when.tzinfo is not None:
+            when = when.astimezone(WIB)
+        return when.strftime("%Y-%m-%dT%H:%M:%S")
+    except (TypeError, ValueError):
+        return ""
+
 
 
 def connect():
@@ -46,7 +68,7 @@ label{display:block;margin:10px 0}input,button{font:inherit;padding:8px}td,th{pa
 <label>Anggaran (Rp) <input name="budget" type="number" min="0" required></label>
 <label>Saldo (Rp) <input name="balance" type="number" min="0" required></label>
 <label>Prioritas (1 tertinggi) <input name="priority" type="number" min="1" max="5" value="1" required></label>
-<label>Jadwal ISO (dengan zona waktu) <input name="schedule" placeholder="2027-01-01T12:00:00+07:00" required></label>
+<label>Jadwal (WIB) <input name="schedule" type="datetime-local" step="1" required></label>
 <label><input type="checkbox" name="address_ready"> Alamat siap</label>
 <label><input type="checkbox" name="payment_ready"> Pembayaran siap</label>
 <button>Simpan rencana</button></form>
@@ -74,7 +96,11 @@ class Handler(BaseHTTPRequestHandler):
                 fields = []
                 for key in ("product", "variant", "price", "budget", "balance", "priority", "schedule"):
                     value = escape(str(p.get(key, "")), quote=True)
-                    fields.append(f'<label>{key} <input name="{key}" value="{value}" required></label><br>')
+                    if key == "schedule":
+                        value = escape(schedule_input(p.get(key, "")), quote=True)
+                        fields.append(f'<label>Jadwal (WIB) <input type="datetime-local" step="1" name="schedule" value="{value}" required></label><br>')
+                    else:
+                        fields.append(f'<label>{key} <input name="{key}" value="{value}" required></label><br>')
                 for key in ("address_ready", "payment_ready"):
                     checked = "checked" if p.get(key) is True else ""
                     fields.append(f'<label><input type="checkbox" name="{key}" {checked}> {key}</label><br>')
@@ -115,6 +141,7 @@ class Handler(BaseHTTPRequestHandler):
                 self.end_headers()
                 return
             p = {k: data[k][0] for k in ("product", "variant", "schedule")}
+            p["schedule"] = normalize_schedule(p["schedule"])
             for k in ("price", "budget", "balance", "priority"):
                 p[k] = int(data[k][0])
             for k in ("address_ready", "payment_ready"):
