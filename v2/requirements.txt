@@ -1,0 +1,2 @@
+# Optional browser capture dependency for the OCC manual-click observer.
+playwright>=1.45,<2

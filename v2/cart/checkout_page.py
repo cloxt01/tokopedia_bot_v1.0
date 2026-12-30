@@ -5,7 +5,10 @@ import urllib.error
 import urllib.request
 from datetime import datetime
 
-from session.marketplace_probe import _NoRedirect, _cookie_header
+if __package__ and __package__.startswith("v2."):
+    from ..session.marketplace_probe import _NoRedirect, _cookie_header
+else:
+    from session.marketplace_probe import _NoRedirect, _cookie_header
 
 API_URL = "https://gql.tokopedia.com/graphql/marketplace_checkout_page"
 
@@ -79,7 +82,12 @@ def _extract_checkout_cost_source(data, product):
             fee.get("amount") for fee in selected_method.get("fee_details") or []
             if isinstance(fee.get("amount"), (int, float)) and not isinstance(fee.get("amount"), bool)
         ]
-        if fee_values:
+        # An explicitly empty fee list means the selected gateway reports no
+        # fee. Missing or malformed fee data must remain unknown.
+        raw_fees = selected_method.get("fee_details")
+        if isinstance(raw_fees, list) and not raw_fees:
+            gateway_fee = 0
+        elif isinstance(raw_fees, list) and len(fee_values) == len(raw_fees):
             gateway_fee = sum(fee_values)
     protection = product.get("purchase_protection_plan_data")
     if not isinstance(protection, dict):
@@ -114,6 +122,21 @@ def _extract_checkout_cost_source(data, product):
     }
 
 
+def _promo_diagnostics(data):
+    """Allowlisted diagnostic metadata only; never expose codes or user data."""
+    promo = data.get("promo") if isinstance(data.get("promo"), dict) else {}
+    selected = promo.get("selected_voucher_meta")
+    code = promo.get("attempted_promotion_payment_code")
+    flag = promo.get("is_user_selected_voucher")
+    return {
+        "user_selected_voucher": flag if isinstance(flag, bool) else None,
+        "promotion_payment_code_present": bool(code),
+        "response_selected_voucher_count": len(selected) if isinstance(selected, list) else None,
+        "total_discount_amount": promo.get("total_discount_amount") if type(promo.get("total_discount_amount")) in (int, float) else None,
+        "total_shipping_discount": promo.get("total_shipping_discount") if type(promo.get("total_shipping_discount")) in (int, float) else None,
+    }
+
+
 def _extract_checkout_address(address_group):
     """Keep only fields needed to re-query the same selected checkout address."""
     user = address_group.get("user_address") if isinstance(address_group, dict) else {}
@@ -141,8 +164,9 @@ def _extract_payment_methods(data):
     for gateway in widget.get("gateway_list") or []:
         if not isinstance(gateway, dict):
             continue
+        raw_fees = gateway.get("fee_details")
         fees = []
-        for fee in gateway.get("fee_details") or []:
+        for fee in raw_fees if isinstance(raw_fees, list) else []:
             if not isinstance(fee, dict):
                 continue
             fees.append({
@@ -178,7 +202,7 @@ def _extract_payment_methods(data):
             "preselect": gateway.get("preselect") is True,
             "has_payment_plan": gateway.get("has_payment_plan") is True,
             "validate_promo_param": str(gateway.get("validate_promo_param") or ""),
-            "fee_details": fees,
+            "fee_details": fees if isinstance(raw_fees, list) and len(fees) == len(raw_fees) else None,
             "installment_options": plans,
         })
     return methods
@@ -224,18 +248,18 @@ def _extract_checkout_request_context(data, product):
                 "is_insurance": insurance.get("is_selected") is True,
             },
         })
-    promo = data.get("promo") if isinstance(data.get("promo"), dict) else {}
-    voucher_fields = ("__typename", "voucher_id", "voucher_type_id", "voucher_code", "voucher_metadata")
-    vouchers = []
-    for voucher in promo.get("selected_voucher_meta") or []:
-        if isinstance(voucher, dict):
-            vouchers.append({key: voucher.get(key) for key in voucher_fields if key in voucher})
+    # The checkout response's promo.selected_voucher_meta is an observation of
+    # applied/recommended benefits, not the promo array sent in the checkout
+    # request. The browser capture confirms that the no-manual-voucher request
+    # uses is_user_selected_voucher=true with selected_voucher_meta=[].
+    # Never copy response voucher_infos/selected_voucher_meta into a replay
+    # request: doing so turns automatic recommendations into explicit choices.
     return {
         "orders": orders,
         "promo": {
-            "is_user_selected_voucher": False,
+            "is_user_selected_voucher": True,
             "attempted_promotion_payment_code": "",
-            "selected_voucher_meta": vouchers,
+            "selected_voucher_meta": [],
         },
         "bonus": {"is_bonus": False},
     }
@@ -308,6 +332,7 @@ def extract_cart_info(payload, expected_product_id):
                             "selected_payment_gateway": next((str(method.get("code") or "") for method in _extract_payment_methods(data) if method.get("preselect")), ""),
                             "checkout_request_context": _extract_checkout_request_context(data, item),
                             "checkout_cost_source": _extract_checkout_cost_source(data, item),
+                            "checkout_promo_diagnostics": _promo_diagnostics(data),
                         }
                         required_fields = ("cart_id", "product_id", "quantity", "shop_id", "warehouse_id")
                         if all(record.get(key) not in (None, "") for key in required_fields):
@@ -365,7 +390,7 @@ def fetch_cart_info(cookie_file, address, expected_product_id, timeout=20,
                 "selected_sub_gateway": [],
             },
             "promo": context.get("promo") or {
-                "is_user_selected_voucher": False,
+                "is_user_selected_voucher": True,
                 "attempted_promotion_payment_code": "",
                 "selected_voucher_meta": [],
             },

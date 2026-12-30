@@ -103,7 +103,30 @@ def evaluate_auto_order_plan(
     )
     add("total_cap_and_reconciliation", total_ok,
         "Observed and estimated totals match and remain within the configured cap."
-        if total_ok else "Checkout total is incomplete, mismatched, or above the configured cap.")
+        if total_ok else "Checkout total blocked: status={}, estimated={}, observed={}, cap={}, missing={}.".format(
+            calculation.get("estimate_status"), estimated, observed, total_cap,
+            ",".join(calculation.get("missing_components") or []) or "NONE"))
+
+    # "none" means no explicitly selected voucher, not no automatic discounts.
+    # Aggregate discounts can include automatic product/shipping promotions.
+    # They must still be reconciled independently in the cost calculation.
+    strategy = policy.get("voucher_strategy")
+    if strategy is not None:
+        context = checkout.get("checkout_request_context") or {}
+        promo = context.get("promo") if isinstance(context, dict) else None
+        vouchers = promo.get("selected_voucher_meta") if isinstance(promo, dict) else None
+        code = promo.get("attempted_promotion_payment_code") if isinstance(promo, dict) else None
+        no_voucher = (strategy == "none" and isinstance(vouchers, list)
+                      and not vouchers and not code)
+        if strategy != "none":
+            reason = "Unsupported voucher strategy: {}".format(strategy)
+        elif not isinstance(vouchers, list):
+            reason = "Selected voucher metadata unavailable."
+        elif vouchers or code:
+            reason = "Selected voucher or promotion payment code present."
+        else:
+            reason = "No selected voucher observed; automatic discounts may still apply."
+        add("voucher_policy", no_voucher, reason)
 
     max_age = _positive_int(policy.get("max_evidence_age_seconds"))
     captured = _timestamp(snapshot.get("captured_at") or snapshot.get("verified_at"))

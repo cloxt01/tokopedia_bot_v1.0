@@ -1,3 +1,10 @@
 *.sqlite3
 *.sqlite3-*
 __pycache__/
+
+# Persistent authenticated browser profile and local OCC captures
+data/occ_browser_profile/
+data/occ_capture*.json
+data/occ_session*.json
+data/transaction_executions.sqlite3*
+*.local.json
