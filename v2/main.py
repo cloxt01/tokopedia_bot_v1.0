@@ -4,6 +4,7 @@ from pathlib import Path
 from core.environment import check_environment
 from session.cookie_manager import inspect_cookie_file
 from session.session_checker import inspect_session
+from session.marketplace_probe import probe_cookie_api
 from product.url_parser import parse_product_url
 from product.catalog import save_product
 
@@ -32,6 +33,12 @@ def run_session(path):
     report = inspect_session(inspect_cookie_file(path))
     show(report, "SESSION CHECK")
     return 0
+
+
+def run_cookie_api(path, url):
+    report = probe_cookie_api(path, url)
+    show(report, "TOKOPEDIA COOKIE API CHECK")
+    return 0 if report["status"] == "API_OK" else 2
 
 
 def run_product(url):
@@ -65,6 +72,7 @@ def menu():
         print("[3] Session status (offline)")
         print("[4] Parse product URL")
         print("[5] Save product details (manual)")
+        print("[6] Cookie API check (read-only PDP request)")
         print("[0] Exit")
         choice = input("Select menu: ").strip()
         if choice == "1":
@@ -90,6 +98,10 @@ def menu():
                 "Availability [unknown/in_stock/out_of_stock] (default unknown): "
             ).strip() or "unknown"
             run_product_init(url, name, price, variants, availability)
+        elif choice == "6":
+            cookie_path = input("Cookie file path: ").strip()
+            product_url = input("Tokopedia product URL for read-only API probe: ").strip()
+            run_cookie_api(cookie_path, product_url)
         elif choice == "0":
             return
         else:
@@ -104,6 +116,9 @@ def main():
     cookie.add_argument("--file", default=None)
     session = sub.add_parser("session-check", help="Show offline session verification status")
     session.add_argument("--file", default=None)
+    cookie_api = sub.add_parser("cookie-api-check", help="Send a read-only PDP API request using a local cookie file")
+    cookie_api.add_argument("--file", required=True)
+    cookie_api.add_argument("--url", required=True, help="Tokopedia product URL used for the read-only PDP query")
     product = sub.add_parser("product-url", help="Parse a product URL without making a request")
     product.add_argument("url")
     product_init = sub.add_parser(
@@ -126,6 +141,8 @@ def main():
         return run_cookie(args.file)
     elif args.command == "session-check":
         return run_session(args.file)
+    elif args.command == "cookie-api-check":
+        return run_cookie_api(args.file, args.url)
     elif args.command == "product-url":
         return run_product(args.url)
     elif args.command == "product-init":
