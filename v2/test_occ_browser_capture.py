@@ -9,6 +9,7 @@ class OccCaptureSanitizationTests(unittest.TestCase):
             "operationName": "checkout",
             "variables": {
                 "address_id": "private-address-id",
+                "district_id": 1530,
                 "payment_instrument_summary": "pipoData=secret",
                 "safe_total": 90400,
                 "nested": {"customer_email": "person@example.test"},
@@ -16,6 +17,7 @@ class OccCaptureSanitizationTests(unittest.TestCase):
         }
         cleaned = sanitize(value)
         self.assertEqual("[REDACTED]", cleaned["variables"]["address_id"])
+        self.assertEqual("[REDACTED]", cleaned["variables"]["district_id"])
         self.assertEqual("[REDACTED]", cleaned["variables"]["payment_instrument_summary"])
         self.assertEqual(90400, cleaned["variables"]["safe_total"])
         self.assertEqual("[REDACTED]", cleaned["variables"]["nested"]["customer_email"])
