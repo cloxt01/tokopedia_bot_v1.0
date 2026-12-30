@@ -50,7 +50,8 @@ class AutoOrderPlanTests(unittest.TestCase):
         checkout = dict(self.checkout, checkout_request_context={
             "orders": [{"shipping": {"tts_id": "ship-1"}}], "promo": promo})
         calc = dict(self.cost["calculation"])
-        calc["components"] = dict(calc["components"], aggregate_voucher_discount={"amount": 0})
+        calc["components"] = dict(calc["components"], aggregate_voucher_discount={"amount": 0},
+                                  aggregate_shipping_discount={"amount": 0})
         cost = {"calculation": calc}
         self.assertEqual("READY_FOR_TRANSACTION_AUTHORIZATION",
                          self.evaluate(policy=policy, checkout=checkout, cost_snapshot=cost)["status"])
