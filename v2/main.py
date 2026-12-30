@@ -4,6 +4,7 @@ from pathlib import Path
 from core.environment import check_environment
 from session.cookie_manager import inspect_cookie_file
 from session.session_checker import inspect_session
+from session.account_checker import check_account_cookie
 from session.marketplace_probe import probe_cookie_api
 from product.url_parser import parse_product_url
 from product.catalog import save_product, list_products, get_product, get_product_history, update_product, remove_product, apply_product_snapshot
@@ -29,6 +30,12 @@ def run_cookie(path):
     report = inspect_cookie_file(path)
     show(report, "COOKIE CHECK")
     return 0 if report["status"] == "READY" else 1
+
+
+def run_account_check(path):
+    report = check_account_cookie(path)
+    show(report, "TOKOPEDIA ACCOUNT COOKIE CHECK")
+    return 0 if report["status"] == "AUTHENTICATED" else 2
 
 
 def run_session(path):
@@ -325,6 +332,8 @@ def main():
     sub.add_parser("init", help="Check local runtime prerequisites")
     cookie = sub.add_parser("cookie-check", help="Inspect a local cookie file without revealing its contents")
     cookie.add_argument("--file", default=None)
+    account = sub.add_parser("cookie-account-check", help="Verify cookie login using Tokopedia Account GraphQL")
+    account.add_argument("--file", required=True, help="Local Tokopedia cookie file")
     session = sub.add_parser("session-check", help="Show offline session verification status")
     session.add_argument("--file", default=None)
     cookie_api = sub.add_parser("cookie-api-check", help="Send a read-only PDP API request using a local cookie file")
@@ -375,6 +384,8 @@ def main():
         return run_init()
     elif args.command == "cookie-check":
         return run_cookie(args.file)
+    elif args.command == "cookie-account-check":
+        return run_account_check(args.file)
     elif args.command == "session-check":
         return run_session(args.file)
     elif args.command == "cookie-api-check":
