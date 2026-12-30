@@ -79,7 +79,12 @@ def _extract_checkout_cost_source(data, product):
             fee.get("amount") for fee in selected_method.get("fee_details") or []
             if isinstance(fee.get("amount"), (int, float)) and not isinstance(fee.get("amount"), bool)
         ]
-        if fee_values:
+        # An explicitly empty fee list means the selected gateway reports no
+        # fee. Missing or malformed fee data must remain unknown.
+        raw_fees = selected_method.get("fee_details")
+        if isinstance(raw_fees, list) and not raw_fees:
+            gateway_fee = 0
+        elif isinstance(raw_fees, list) and len(fee_values) == len(raw_fees):
             gateway_fee = sum(fee_values)
     protection = product.get("purchase_protection_plan_data")
     if not isinstance(protection, dict):
