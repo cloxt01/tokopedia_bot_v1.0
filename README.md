@@ -151,6 +151,21 @@ The displayed stock field is not treated as confirmed sellable inventory when To
 
 
 
+## V2 CLI — Unified Checkout Preflight
+
+Combine the latest local PDP, cookie/account, verified cart, address, and saved
+checkout-cost evidence into one conservative preflight report:
+
+```powershell
+python v2/main.py checkout-preflight 2 --file "C:\\path\\to\\cookie.txt"
+```
+
+The command uses the latest saved checkout and cost-audit snapshots. It does
+not send a checkout-page request, mutate the cart, submit an order, or execute
+payment. A missing or mismatched component blocks readiness; a total mismatch
+returns `REVIEW_REQUIRED`. `READY_FOR_MANUAL_REVIEW` means the saved evidence
+is internally consistent at capture time, not that stock or price is reserved.
+
 ## V2 CLI — Authenticated Cookie Check
 
 Verify a cookie file against Tokopedia's read-only `Account` GraphQL operation. Unlike the PDP probe, this checks `user.isLoggedIn` directly.
