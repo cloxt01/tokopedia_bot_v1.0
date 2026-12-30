@@ -65,7 +65,11 @@ def latest_cart(database_path, product_id):
         return None
     item = dict(row)
     try:
-        item["cart_payload"] = json.loads(item.pop("response_json"))
+        payload = json.loads(item.pop("response_json"))
     except (TypeError, ValueError):
-        item["cart_payload"] = None
-    return item
+        payload = None
+    if isinstance(payload, dict):
+        payload["_record_id"] = item["id"]
+        payload["_created_at"] = item["created_at"]
+        return payload
+    return None
