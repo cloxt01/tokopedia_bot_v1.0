@@ -68,5 +68,58 @@ class ProductCatalogTests(unittest.TestCase):
         self.assertEqual(list_products(missing), [])
 
 
+    def test_apply_pdp_snapshot_updates_catalog_and_preserves_unknown_stock(self):
+        from product.catalog import apply_product_snapshot
+
+        metadata = {
+            "product_id": "3700400211",
+            "product_name": "REXUS KVLAR T4 Gaming Mousepad",
+            "shop_name": "GGSTORESBY",
+            "category": "Mouse Pad Gaming",
+            "price": 22000,
+            "currency": "IDR",
+            "price_formatted": "Rp22.000",
+            "stock": "16",
+            "availability": "UNKNOWN",
+            "rating": 5,
+            "review_count": 53,
+            "sold_label": "148",
+            "data_status": "METADATA_RECEIVED",
+            "verified_at": "2026-12-30T15:42:12+00:00",
+            "variants": [],
+        }
+        updated = apply_product_snapshot(self.db, self.saved["product_id"], metadata)
+        self.assertEqual(updated["product_name"], metadata["product_name"])
+        self.assertEqual(updated["price"], 22000)
+        self.assertEqual(updated["currency"], "IDR")
+        self.assertEqual(updated["stock_value"], "16")
+        self.assertEqual(updated["availability"], "unknown")
+        self.assertEqual(updated["source"], "TOKOPEDIA_PDP_READ_ONLY")
+        self.assertEqual(updated["marketplace_product_id"], "3700400211")
+        self.assertEqual(updated["data_status"], "METADATA_RECEIVED")
+        self.assertIn('"product_id":"3700400211"', updated["pdp_snapshot_json"])
+
+    def test_partial_pdp_snapshot_does_not_overwrite_price(self):
+        from product.catalog import apply_product_snapshot
+
+        metadata = {
+            "product_id": "12345",
+            "product_name": "Produk Uji",
+            "price": None,
+            "availability": "UNKNOWN",
+            "data_status": "METADATA_PARTIAL",
+        }
+        updated = apply_product_snapshot(self.db, self.saved["product_id"], metadata)
+        self.assertEqual(updated["price"], 22000)
+        self.assertEqual(updated["availability"], "unknown")
+        self.assertEqual(updated["data_status"], "METADATA_PARTIAL")
+
+    def test_snapshot_requires_marketplace_product_id(self):
+        from product.catalog import apply_product_snapshot
+
+        with self.assertRaises(ValueError):
+            apply_product_snapshot(self.db, self.saved["product_id"], {"price": 1})
+
+
 if __name__ == "__main__":
     unittest.main()
