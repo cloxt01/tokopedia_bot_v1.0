@@ -3,6 +3,7 @@ import json
 import sqlite3
 from datetime import datetime, timezone
 from pathlib import Path
+from urllib.parse import urlunparse
 
 from product.url_parser import parse_product_url
 
@@ -24,6 +25,15 @@ def save_product(database_path, url, name, price, variants=None, availability="u
         value = str(variant).strip()
         if value and value not in clean_variants:
             clean_variants.append(value)
+
+    # Drop affiliate/tracking query strings so the same product has one catalog key.
+    from urllib.parse import urlparse
+    parsed_url = urlparse(url.strip())
+    canonical_url = urlunparse((
+        "https", "www.tokopedia.com",
+        "/{}/{}".format(parsed["shop_slug"], parsed["product_slug"]),
+        "", "", ""
+    ))
 
     path = Path(database_path)
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -59,12 +69,12 @@ def save_product(database_path, url, name, price, variants=None, availability="u
                 source='MANUAL',
                 updated_at=excluded.updated_at
         """, (
-            url.strip(), parsed["shop_slug"], parsed["product_slug"], clean_name,
+            canonical_url, parsed["shop_slug"], parsed["product_slug"], clean_name,
             price, json.dumps(clean_variants, ensure_ascii=False), availability,
             now, now
         ))
         row = connection.execute(
-            "SELECT id FROM products WHERE product_url = ?", (url.strip(),)
+            "SELECT id FROM products WHERE product_url = ?", (canonical_url,)
         ).fetchone()
     return {
         "status": "SAVED",
