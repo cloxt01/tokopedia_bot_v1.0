@@ -698,11 +698,18 @@ def run_checkout_promo_debug(cookie_path, product_id, address_path=None):
         print("CHECKOUT PROMO DEBUG FAILED: checkout lookup failed.")
         return 2
     source = checkout.get("checkout_cost_source") or {}
-    promo = checkout.get("checkout_promo_diagnostics") or {}
+    response_promo = checkout.get("checkout_promo_diagnostics") or {}
+    request_context = checkout.get("checkout_request_context") or {}
+    request_promo = request_context.get("promo") if isinstance(request_context, dict) else {}
+    request_promo = request_promo if isinstance(request_promo, dict) else {}
+    request_vouchers = request_promo.get("selected_voucher_meta")
     print("CHECKOUT PROMO DEBUG")
-    for key in ("user_selected_voucher", "promotion_payment_code_present",
-                "selected_voucher_count", "total_discount_amount", "total_shipping_discount"):
-        print("{:32} : {}".format(key, promo.get(key, "NOT_RETURNED")))
+    print("{:32} : {}".format("user_selected_voucher_flag", request_promo.get("is_user_selected_voucher", "NOT_RETURNED")))
+    print("{:32} : {}".format("request_selected_voucher_count", len(request_vouchers) if isinstance(request_vouchers, list) else "NOT_RETURNED"))
+    print("{:32} : {}".format("request_payment_code_present", bool(request_promo.get("attempted_promotion_payment_code"))))
+    print("{:32} : {}".format("response_selected_voucher_count", response_promo.get("response_selected_voucher_count", "NOT_RETURNED")))
+    for key in ("total_discount_amount", "total_shipping_discount"):
+        print("{:32} : {}".format(key, response_promo.get(key, "NOT_RETURNED")))
     print("PRICE COMPONENTS")
     for i, component in enumerate(source.get("price_components") or [], 1):
         if not isinstance(component, dict):
