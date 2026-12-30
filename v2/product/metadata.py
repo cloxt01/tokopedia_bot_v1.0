@@ -75,6 +75,26 @@ def extract_product_metadata(payload, product_url=None):
                 if isinstance(block_name, str) and block_name.strip() and not result["product_name"]:
                     result["product_name"] = block_name.strip()
                 price = block.get("price")
+                stock = block.get("stock")
+                if component.get("name") == "product_content":
+                    def safe_fields(value, allowed):
+                        if not isinstance(value, dict):
+                            return {"type": type(value).__name__}
+                        return {
+                            key: value.get(key)
+                            for key in allowed
+                            if isinstance(value.get(key), (str, int, float, bool))
+                            or value.get(key) is None
+                        }
+                    result.setdefault("price_stock_diagnostics", []).append({
+                        "price": safe_fields(
+                            price, ("value", "currency", "priceFmt", "slashPriceFmt",
+                                    "discPercentage")
+                        ),
+                        "stock": safe_fields(
+                            stock, ("useStock", "value", "stockWording")
+                        ),
+                    })
                 if isinstance(price, dict) and result["price"] is None:
                     result["price"] = price.get("value")
                     result["currency"] = price.get("currency")
