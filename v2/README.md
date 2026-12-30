@@ -126,6 +126,85 @@ Possible outcomes:
 Variant comparisons use the child product ID when available. Unknown or missing stock is not treated as zero and does not create a stock movement. The command verifies marketplace product identity before saving and makes no cart, checkout, or purchase request. Stock is a timestamped PDP observation, not a guarantee of checkout availability.
 
 
+
+### OCC browser capture and manual-payment transaction preparation
+
+Install the optional Playwright dependency and Chromium browser:
+
+```powershell
+pip install -r v2/requirements.txt
+playwright install chromium
+```
+
+Start the capture observer:
+
+```powershell
+python v2/main.py occ-capture
+```
+
+The first run opens a dedicated persistent browser profile under
+`v2/data/occ_browser_profile`. Sign in to Tokopedia in that browser yourself.
+On later runs, the browser profile remains local and can reuse its login session.
+Navigate to checkout and manually perform the checkout-page action you intend
+to observe. The capture tool records only `update_cart_v2` and `checkout`
+request/response metadata, then closes the browser after the checkout response
+or timeout.
+
+The capture does not export cookies, `x-auth-*` values, authorization headers,
+payment instrument summaries, PIPO data, signatures, phone/email, or address
+coordinates. It records whether sensitive headers were present, not their
+values. The browser profile and capture output are excluded by `v2/.gitignore`.
+Never commit the browser profile or local capture output.
+
+**Important:** the observed `checkout` mutation can create a payment transaction
+and return a `transaction_id`/payment redirect. It is not a harmless header
+probe. The capture command never clicks the page button itself; the user must
+operate the browser. A `transaction_id` is not treated as an order ID and is
+not proof that an order has been recorded. Stop before payment; OTP, PIN, and
+security confirmation remain manual.
+
+### Live auto-order review and transaction authorization
+
+`auto-order-plan` now refreshes the registered PDP, checks the authenticated
+account, fetches the current checkout page again, refreshes the checkout cost
+snapshot, evaluates the configured caps/freshness rules, and prepares a
+persistent execution record only if every check passes:
+
+```powershell
+python v2/main.py auto-order-plan 2 `
+  --file "C:/path/to/cookie.txt" `
+  --policy-file "C:/path/to/auto_order_policy.json" `
+  --address-file "C:/path/to/AddressProfile.json"
+```
+
+The checkout-captured address is preferred; `--address-file` is only a fallback.
+The policy must define `max_product_price`, `max_total`, `max_quantity`, and
+`max_evidence_age_seconds`. If the review passes, V2 prints a unique execution
+ID and transaction-specific confirmation phrase. Authorize that exact record
+interactively:
+
+```powershell
+python v2/main.py transaction-authorize EXECUTION_UUID
+python v2/main.py transaction-status EXECUTION_UUID
+```
+
+Authorization only changes the local ledger state. It does **not** place an
+order. The current release deliberately has no automatic replay of captured
+GraphQL mutations and no automatic payment action. Order submission remains
+disabled until a verified, current order-placement action and independent
+order-status lookup are implemented. Do not treat a checkout payment
+`transaction_id` as an order ID. If a future submission times out, it must
+remain unknown until marketplace order history is reconciled; never retry it
+blindly.
+
+Offline tests:
+
+```powershell
+python -m unittest v2.test_transaction_executor -v
+python -m unittest v2.test_occ_browser_capture -v
+python -m unittest discover -s v2 -p "test_*.py" -v
+```
+
 ### Add to Cart V2 (explicit CLI action)
 
 Add a catalog product to the authenticated account's marketplace cart using the saved product URL and the V1-compatible `AddressProfile.json`. This is a user-invoked cart mutation; it does not submit an order or make a payment.
