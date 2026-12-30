@@ -107,26 +107,31 @@ def evaluate_auto_order_plan(
             calculation.get("estimate_status"), estimated, observed, total_cap,
             ",".join(calculation.get("missing_components") or []) or "NONE"))
 
-    # "none" means no explicitly selected voucher, not no automatic discounts.
-    # Aggregate discounts can include automatic product/shipping promotions.
-    # They must still be reconciled independently in the cost calculation.
-    strategy = policy.get("voucher_strategy")
-    if strategy is not None:
-        context = checkout.get("checkout_request_context") or {}
-        promo = context.get("promo") if isinstance(context, dict) else None
-        vouchers = promo.get("selected_voucher_meta") if isinstance(promo, dict) else None
-        code = promo.get("attempted_promotion_payment_code") if isinstance(promo, dict) else None
-        no_voucher = (strategy == "none" and isinstance(vouchers, list)
-                      and not vouchers and not code)
-        if strategy != "none":
-            reason = "Unsupported voucher strategy: {}".format(strategy)
-        elif not isinstance(vouchers, list):
-            reason = "Selected voucher metadata unavailable."
-        elif vouchers or code:
-            reason = "Selected voucher or promotion payment code present."
-        else:
-            reason = "No selected voucher observed; automatic discounts may still apply."
-        add("voucher_policy", no_voucher, reason)
+    # Empty, null, or omitted strategy is the safe "none" default.
+    # "recommended" and "cheapest" require explicit voucher metadata in the
+    # checkout request; a promo-list is only a candidate list, not proof of use.
+    raw_strategy = policy.get("voucher_strategy")
+    strategy = str(raw_strategy or "none").strip().lower() or "none"
+    context = checkout.get("checkout_request_context") or {}
+    promo = context.get("promo") if isinstance(context, dict) else None
+    promo = promo if isinstance(promo, dict) else {}
+    vouchers = promo.get("selected_voucher_meta")
+    code = str(promo.get("attempted_promotion_payment_code") or "").strip()
+    voucher_list_valid = isinstance(vouchers, list)
+    selected_count = len(vouchers) if voucher_list_valid else 0
+    if strategy == "none":
+        voucher_ok = voucher_list_valid and selected_count == 0 and not code
+        reason = ("No explicit voucher selected; automatic marketplace discounts remain allowed."
+                  if voucher_ok else "Policy none forbids explicit voucher metadata or promotion codes.")
+    elif strategy in ("recommended", "cheapest"):
+        voucher_ok = voucher_list_valid and selected_count > 0 and not code
+        reason = ("{} voucher(s) explicitly sent in checkout request.".format(selected_count)
+                  if voucher_ok else
+                  "Policy {} requires selected voucher metadata in the checkout request.".format(strategy))
+    else:
+        voucher_ok = False
+        reason = "Unsupported voucher_strategy: {}".format(strategy)
+    add("voucher_policy", voucher_ok, reason)
 
     max_age = _positive_int(policy.get("max_evidence_age_seconds"))
     captured = _timestamp(snapshot.get("captured_at") or snapshot.get("verified_at"))
