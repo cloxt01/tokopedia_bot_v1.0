@@ -149,3 +149,14 @@ The history tracks captured price/currency, rating, review count, sold label, av
 
 The displayed stock field is not treated as confirmed sellable inventory when Tokopedia's PDP does not confirm stock usage. History is local, append-only, and read-only with respect to Tokopedia; no cart, checkout, or purchase actions are performed.
 
+
+
+## V2 CLI — Authenticated Cookie Check
+
+Verify a cookie file against Tokopedia's read-only `Account` GraphQL operation. Unlike the PDP probe, this checks `user.isLoggedIn` directly.
+
+```powershell
+python v2/main.py cookie-account-check --file "C:\\Users\\User\\tokped\\cookie.txt"
+```
+
+The report exposes only login status, account ID/name, shop ID/name, merchant flag, HTTP status and cookie-entry count. Wallet, balances, rewards, profile picture and phone details are not read or stored. Exit code is 0 only when `isLoggedIn=true`; otherwise it returns 2. The check does not refresh, modify, or persist cookies.
