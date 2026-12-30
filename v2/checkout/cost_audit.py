@@ -35,13 +35,12 @@ def _observed(value):
     return {"amount": amount, "status": "OBSERVED" if amount is not None else "UNAVAILABLE"}
 
 
-def calculate_checkout_cost(source):
-    """Calculate transparent components from normalized checkout API observations.
+def _normalize_label(value):
+    return " ".join(str(value or "").strip().lower().split())
 
-    Aggregate voucher totals are recorded but deliberately not subtracted because
-    their scope can overlap product and shipping discounts. Payment gateway fees
-    are never included unless a future verified selected-payment contract exists.
-    """
+
+def calculate_checkout_cost(source):
+    """Calculate checkout totals while avoiding known fee/discount double counts."""
     source = source if isinstance(source, dict) else {}
     quantity = source.get("quantity")
     if isinstance(quantity, bool) or not isinstance(quantity, int) or quantity <= 0:
@@ -102,20 +101,47 @@ def calculate_checkout_cost(source):
 
     service_fee = None
     service_components = []
+    service_lines = []
     for component in source.get("price_components") or []:
         if not isinstance(component, dict):
             continue
-        label = str(component.get("label") or "").lower()
-        if "layanan" in label or "service fee" in label or "biaya administrasi" in label:
+        label = str(component.get("label") or "")
+        normalized = _normalize_label(label)
+        if "layanan" in normalized or "service fee" in normalized or "biaya administrasi" in normalized:
             amount = _amount(component.get("final_price"))
             if amount is not None:
                 service_components.append(amount)
+                service_lines.append({"label": label, "amount": amount, "normalized_label": normalized})
     if service_components:
         service_fee = sum(service_components)
 
     selected_gateway = source.get("selected_payment_gateway")
     selected_gateway = selected_gateway if isinstance(selected_gateway, dict) else None
     gateway_fee = _amount(selected_gateway.get("fee")) if selected_gateway else None
+    gateway_fee_details = selected_gateway.get("fee_details") if selected_gateway else []
+    gateway_fee_details = gateway_fee_details if isinstance(gateway_fee_details, list) else []
+    gateway_fee_lines = [
+        {"label": str(item.get("title") or ""),
+         "amount": _amount(item.get("amount")),
+         "normalized_label": _normalize_label(item.get("title"))}
+        for item in gateway_fee_details if isinstance(item, dict)
+    ]
+    duplicate_gateway_fee = bool(
+        gateway_fee_lines and service_lines and any(
+            line["amount"] is not None and line["amount"] == service["amount"]
+            and line["normalized_label"] and line["normalized_label"] == service["normalized_label"]
+            for line in gateway_fee_lines for service in service_lines
+        )
+    )
+
+    promo = source.get("promo_observations")
+    promo = promo if isinstance(promo, dict) else {}
+    voucher_discount = _amount(promo.get("total_discount_amount"))
+    # Do not subtract aggregate voucher discount if an item-level markdown
+    # already accounts for a product discount; its scope may overlap.
+    voucher_discount_applied = (
+        voucher_discount if voucher_discount is not None and product_discount == 0 else 0
+    )
 
     components = {
         "product_subtotal": _observed(subtotal),
@@ -126,15 +152,14 @@ def calculate_checkout_cost(source):
         "purchase_protection": _observed(protection_fee),
         "service_fee": _observed(service_fee),
         "payment_gateway_fee": _observed(gateway_fee),
+        "gateway_fee_duplicate_of_service_fee": {
+            "amount": gateway_fee if duplicate_gateway_fee else 0,
+            "status": "DETECTED" if duplicate_gateway_fee else "NOT_DETECTED",
+        },
+        "voucher_discount_applied": _observed(voucher_discount_applied),
         "observed_grand_total": _observed(source.get("observed_grand_total")),
-        "aggregate_voucher_discount": _observed(
-            (source.get("promo_observations") or {}).get("total_discount_amount")
-            if isinstance(source.get("promo_observations"), dict) else None
-        ),
-        "aggregate_shipping_discount": _observed(
-            (source.get("promo_observations") or {}).get("total_shipping_discount")
-            if isinstance(source.get("promo_observations"), dict) else None
-        ),
+        "aggregate_voucher_discount": _observed(voucher_discount),
+        "aggregate_shipping_discount": _observed(promo.get("total_shipping_discount")),
     }
 
     required = ["product_subtotal", "shipping_selected", "shipping_insurance",
@@ -152,6 +177,8 @@ def calculate_checkout_cost(source):
             + components["purchase_protection"]["amount"]
             + components["service_fee"]["amount"]
             + (components["payment_gateway_fee"]["amount"] or 0)
+            - (components["gateway_fee_duplicate_of_service_fee"]["amount"] or 0)
+            - (components["voucher_discount_applied"]["amount"] or 0)
         )
     return {
         "currency": source.get("currency") or "IDR",
@@ -159,11 +186,13 @@ def calculate_checkout_cost(source):
         "estimated_total": _observed(estimated_total),
         "estimate_status": "COMPLETE" if not missing else "PARTIAL",
         "missing_components": missing,
-        "discount_policy": "Aggregate voucher totals are observations only; not subtracted to prevent overlap.",
-        "payment_policy": (
-            "Selected gateway and fee are included from checkout response."
-            if selected_gateway and gateway_fee is not None
-            else "Payment gateway fee excluded because no verified selected gateway fee is available."
+        "discount_policy": (
+            "Selected shipping sale_price already reflects shipping discount; aggregate shipping discount "
+            "is informational. Aggregate voucher discount is applied only when no item-level markdown exists."
         ),
-        "grand_total_policy": "API grand_total is stored as an observation, not treated as a payable final amount.",
+        "payment_policy": (
+            "Gateway fee is included unless an identical fee label and amount are already present "
+            "in checkout service-fee components."
+        ),
+        "grand_total_policy": "API grand_total is stored as an observation and used only for reconciliation.",
     }
