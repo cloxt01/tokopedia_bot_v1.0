@@ -126,30 +126,48 @@ Possible outcomes:
 Variant comparisons use the child product ID when available. Unknown or missing stock is not treated as zero and does not create a stock movement. The command verifies marketplace product identity before saving and makes no cart, checkout, or purchase request. Stock is a timestamped PDP observation, not a guarantee of checkout availability.
 
 
-### Checkout Preparation V2 (CLI, read-only)
+### Add to Cart V2 (explicit CLI action)
 
-The first checkout module combines existing catalog/PDP observations with local cart and address profile files. It does not add items to a cart, change shipping/payment selections, submit an order, or make checkout mutations.
+Add a catalog product to the authenticated account's marketplace cart using the saved product URL and the V1-compatible `AddressProfile.json`. This is a user-invoked cart mutation; it does not submit an order or make a payment.
 
-Run from the repository root:
+```powershell
+python v2/main.py add-to-cart 2 `
+  --file "C:/path/to/cookie.txt" `
+  --address-file "C:/path/to/AddressProfile.json" `
+  --quantity 1
+```
+
+For a PDP-verified child variant, pass its child product ID explicitly:
+
+```powershell
+python v2/main.py add-to-cart 2 `
+  --file "C:/path/to/cookie.txt" `
+  --address-file "C:/path/to/AddressProfile.json" `
+  --variant-product-id "CHILD_PRODUCT_ID" `
+  --quantity 1
+```
+
+The command requires:
+- A catalog product with a saved Tokopedia product URL.
+- A readable cookie file and account API confirmation that the account is authenticated.
+- A valid address profile containing `address_id`, `district_id`, `city_id`, `postal_code`, `latitude`, and `longitude`.
+- A fresh PDP session, shop ID, and nearest warehouse returned by the marketplace.
+
+The command checks PDP product identity against the catalog, validates any requested child variant against the PDP response, and only records a cart after the mutation response explicitly reports `success: true` and returns a complete cart identifier. Failed or ambiguous responses do not create a local cart record. Cookie values and address contents are never printed.
+
+Successful cart responses are stored in the local SQLite `cart_records` table, including cart ID, marketplace product ID, quantity, shop ID, warehouse ID, notes, response type, account reference, status, and timestamp. Cart history is retained; the newest active record is used by checkout readiness.
+
+### Checkout Preparation V2 (CLI)
+
+Checkout readiness now reads the newest successful cart record directly from SQLite; no V1 `cart_details.json` file is required.
 
 ```powershell
 python v2/main.py checkout-ready 2 `
   --file "C:/path/to/cookie.txt" `
-  --cart-file "C:/path/to/cart_details.json" `
   --address-file "C:/path/to/AddressProfile.json"
 ```
 
-The command:
-- Reads the existing local catalog and newest PDP snapshot.
-- Checks local cookie-file readability and calls the existing read-only account authentication check.
-- Validates the cart profile fields (`cart_id`, `product_id`, `quantity`, `shop_id`, `warehouse_id`) and ensures its product ID matches the catalog product or a PDP-verified child variant.
-- Validates address profile completeness and coordinate ranges without printing recipient, street, or phone details.
-- Reports missing, stale-to-be-reviewed, or unknown evidence conservatively; no missing value is inferred.
-- Returns exit code 0 only when all current checks are READY; otherwise returns 2.
-
-Authentication must be confirmed by the account endpoint. A successful public PDP response or a readable cookie file alone is not proof of login. Product price and stock are point-in-time PDP observations and do not guarantee checkout availability.
-
-The command requires explicit local cart and address file paths because V1 profile locations vary by browser profile. It never prints cookie values or private address contents.
+It checks the latest PDP observation, cookie readability, authenticated account status, database-backed cart identifiers, and address completeness. It does not submit an order, select payment, or pay. Readiness is a point-in-time report, not a guarantee of stock or checkout success.
 
 Offline tests:
 
