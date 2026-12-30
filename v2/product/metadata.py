@@ -59,6 +59,9 @@ def extract_product_metadata(payload, product_url=None):
                 "type": component.get("type"),
                 "data_type": type(block).__name__,
                 "data_fields": sorted(str(key) for key in block.keys()) if isinstance(block, dict) else [],
+                "data_length": len(block) if isinstance(block, (list, tuple)) else None,
+                "data_item_types": sorted(set(type(item).__name__ for item in block))[:5] if isinstance(block, (list, tuple)) else [],
+                "data_item_fields": sorted({str(key) for item in block[:5] if isinstance(item, dict) for key in item.keys()}) if isinstance(block, list) else [],
             })
             if not isinstance(block, dict):
                 continue
