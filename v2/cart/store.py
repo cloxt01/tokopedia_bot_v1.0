@@ -108,6 +108,32 @@ def latest_cart(database_path, product_id):
     return None
 
 
+def update_cart_checkout_snapshot(database_path, product_id, checkout_data):
+    """Refresh local checkout metadata for an already verified cart row."""
+    if not isinstance(checkout_data, dict):
+        raise ValueError("Checkout data is required.")
+    required = ("cart_id", "product_id", "quantity", "shop_id", "warehouse_id")
+    if any(checkout_data.get(key) in (None, "") for key in required):
+        raise ValueError("Checkout identity is incomplete.")
+    path = Path(database_path)
+    if not path.exists():
+        return False
+    now = datetime.now(timezone.utc).isoformat()
+    snapshot = json.dumps(checkout_data, ensure_ascii=False, separators=(",", ":"))
+    with closing(sqlite3.connect(str(path))) as connection:
+        with connection:
+            _ensure_schema(connection)
+            cursor = connection.execute("""
+                UPDATE cart_records
+                SET response_json=?, checkout_response_json=?, verified_at=?
+                WHERE product_id=? AND cart_id=? AND status='ACTIVE'
+                  AND verification_status='VERIFIED'
+            """, (
+                snapshot, snapshot, now, int(product_id), str(checkout_data["cart_id"])
+            ))
+    return cursor.rowcount > 0
+
+
 
 def save_checkout_cost_snapshot(database_path, product_id, checkout_data):
     """Append a sanitized cost-audit snapshot; never mutates cart_records."""
