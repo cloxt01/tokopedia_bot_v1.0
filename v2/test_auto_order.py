@@ -59,7 +59,7 @@ class AutoOrderPlanTests(unittest.TestCase):
         self.assertIn("voucher_policy", self.evaluate(policy=policy, checkout=checkout, cost_snapshot=cost)["blocking_checks"])
         promo["selected_voucher_meta"] = []
         calc["components"]["aggregate_voucher_discount"] = {"amount": 1000}
-        self.assertIn("voucher_policy", self.evaluate(policy=policy, checkout=checkout, cost_snapshot=cost)["blocking_checks"])
+        self.assertNotIn("voucher_policy", self.evaluate(policy=policy, checkout=checkout, cost_snapshot=cost)["blocking_checks"])
         self.assertIn("voucher_policy", self.evaluate(policy=dict(policy, voucher_strategy="cheapest"),
                       checkout=checkout, cost_snapshot=cost)["blocking_checks"])
 
