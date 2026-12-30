@@ -178,7 +178,7 @@ def run_product_variants(product_id):
             print("  - {}".format(value))
     if report["groups"]:
         for group in report["groups"]:
-            print("\\n{} [{}]".format(group["name"], group.get("identifier") or "no identifier"))
+            print("\n{} [{}]".format(group["name"], group.get("identifier") or "no identifier"))
             if not group["options"]:
                 print("  No options returned")
             for option in group["options"]:
@@ -187,7 +187,7 @@ def run_product_variants(product_id):
                     option.get("stock") if option.get("stock") is not None else "NOT_RETURNED"
                 ))
     if report["children"]:
-        print("\\nVARIANT CHILD PRODUCTS")
+        print("\nVARIANT CHILD PRODUCTS")
         for child in report["children"]:
             print("  - {} | {} | {} | stock: {}".format(
                 child.get("product_id") or "NO_ID",
