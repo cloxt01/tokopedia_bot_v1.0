@@ -9,6 +9,7 @@ from session.marketplace_probe import probe_cookie_api
 from product.url_parser import parse_product_url
 from product.catalog import save_product, list_products, get_product, get_product_history, update_product, remove_product, apply_product_snapshot
 from product.monitoring import latest_changes
+from product.price_checker import evaluate_price
 from product.priority import rank_products
 from product.variants import inspect_product_variants
 
@@ -319,6 +320,56 @@ def run_product_check(cookie_path, product_id):
     return 0
 
 
+
+def run_price_check(cookie_path, product_id):
+    database = DATA_DIR / "products.sqlite3"
+    item = get_product(database, product_id)
+    if item is None:
+        print("Produk dengan ID {} tidak ditemukan.".format(product_id))
+        return 2
+    history = get_product_history(database, product_id, limit=1)
+    previous = history[0] if history else None
+    report = probe_cookie_api(cookie_path, item["product_url"])
+    metadata = report.get("product_metadata")
+    show({key: value for key, value in report.items() if key != "product_metadata"},
+         "PRICE CHECK REQUEST #{}".format(product_id))
+    if report.get("status") != "API_OK" or not isinstance(metadata, dict) or not metadata.get("product_id"):
+        print("PRICE CHECK FAILED: PDP did not return usable product identity.")
+        return 2
+    expected_id = item.get("marketplace_product_id")
+    actual_id = str(metadata.get("product_id"))
+    if expected_id and str(expected_id) != actual_id:
+        print("PRICE CHECK FAILED: PDP product ID does not match the catalog product.")
+        print("expected_marketplace_id: {}".format(expected_id))
+        print("returned_marketplace_id: {}".format(actual_id))
+        return 2
+    try:
+        updated = apply_product_snapshot(database, product_id, metadata)
+    except (ValueError, KeyError, OSError) as exc:
+        print("PRICE CHECK FAILED")
+        print("reason               : {}".format(exc))
+        return 2
+    result = evaluate_price(previous, {"price": metadata.get("price"), "currency": metadata.get("currency")})
+    print("PRICE CHECK REPORT #{}".format(product_id))
+    print("Product              : {}".format(updated.get("product_name")))
+    print("Marketplace ID       : {}".format(actual_id))
+    print("Status               : {}".format(result["status"]))
+    for label, key in (("Previous price", "previous_price"), ("Current price", "current_price")):
+        value = result.get(key)
+        print("{:<21}: {}".format(label, "{:,}".format(value) if value is not None else "NOT_AVAILABLE"))
+    print("Currency             : {}".format(result.get("current_currency") or "NOT_RETURNED"))
+    if result.get("delta") is not None:
+        print("Difference           : {:+,}".format(result["delta"]))
+    if result.get("delta_percent") is not None:
+        print("Change percent       : {:+.2f}%".format(result["delta_percent"]))
+    if result.get("reason"):
+        print("Reason               : {}".format(result["reason"]))
+    print("Snapshot saved       : {}".format(updated.get("verified_at") or "YES"))
+    print("Source               : TOKOPEDIA_PDP_READ_ONLY")
+    print("Note                 : Harga PDP produk, bukan total checkout atau ongkir.")
+    return 0 if result["status"] != "DATA_UNAVAILABLE" else 2
+
+
 def menu():
     while True:
         print("\n" + "=" * 42)
@@ -395,6 +446,9 @@ def main():
     product_check = sub.add_parser("product-check", help="Check a catalog product against read-only Tokopedia PDP and save its snapshot")
     product_check.add_argument("product_id", type=int)
     product_check.add_argument("--file", required=True, help="Local Tokopedia cookie file")
+    price_check = sub.add_parser("price-check", help="Refresh PDP and compare latest product price with prior snapshot")
+    price_check.add_argument("product_id", type=int)
+    price_check.add_argument("--file", required=True, help="Local Tokopedia cookie file")
     product_priority = sub.add_parser("product-priority", help="Rank catalog products using explainable PDP signals")
     product_priority.add_argument("--limit", type=int, default=20, help="Maximum ranked products (default: 20)")
     product_variants = sub.add_parser("product-variants", help="Inspect saved PDP variant groups, options, and child products")
@@ -440,6 +494,8 @@ def main():
 
     elif args.command == "product-check":
         return run_product_check(args.file, args.product_id)
+    elif args.command == "price-check":
+        return run_price_check(args.file, args.product_id)
     elif args.command == "product-priority":
         return run_product_priority(max(0, args.limit))
     elif args.command == "product-variants":
