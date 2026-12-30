@@ -7,8 +7,11 @@ def extract_product_metadata(payload, product_url=None):
     data = first.get("data", {}) if isinstance(first, dict) else {}
     layout = data.get("pdpGetLayout", {}) if isinstance(data, dict) else {}
     basic = layout.get("basicInfo", {}) if isinstance(layout, dict) else {}
+    layout_name = layout.get("name")
     result = {
-        "product_name": layout.get("name"),
+        "product_name": layout_name if layout_name and layout_name.lower() not in {
+            "default layout", "default"
+        } else None,
         "product_id": basic.get("id"),
         "shop_id": basic.get("shopID"),
         "shop_name": basic.get("shopName"),
@@ -22,13 +25,15 @@ def extract_product_metadata(payload, product_url=None):
         "stock_wording": None,
         "variants": [],
         "variant_children": [],
+        "variant_status": "UNKNOWN",
+        "component_diagnostics": [],
         "rating": None,
         "review_count": None,
         "sold_label": None,
         "availability": "UNKNOWN",
         "source": "TOKOPEDIA_PDP_READ_ONLY",
         "verified_at": datetime.now(timezone.utc).isoformat(),
-        "data_status": "PARTIAL",
+        "data_status": "IDENTITY_ONLY",
     }
     category = basic.get("category")
     if isinstance(category, dict):
@@ -40,6 +45,7 @@ def extract_product_metadata(payload, product_url=None):
     tx_stats = basic.get("txStats")
     if isinstance(tx_stats, dict):
         result["sold_label"] = tx_stats.get("itemSoldFmt")
+
     components = layout.get("components", [])
     if isinstance(components, list):
         for component in components:
@@ -48,6 +54,15 @@ def extract_product_metadata(payload, product_url=None):
             block = component.get("data")
             if not isinstance(block, dict):
                 continue
+            result["component_diagnostics"].append({
+                "component": component.get("name"),
+                "type": component.get("type"),
+                "data_fields": sorted(str(key) for key in block.keys()),
+            })
+            # Tokopedia places the actual product title in ProductHighlight data.name.
+            block_name = block.get("name")
+            if isinstance(block_name, str) and block_name.strip() and not result["product_name"]:
+                result["product_name"] = block_name.strip()
             price = block.get("price")
             if isinstance(price, dict) and result["price"] is None:
                 result["price"] = price.get("value")
@@ -62,6 +77,7 @@ def extract_product_metadata(payload, product_url=None):
                     result["availability"] = "IN_STOCK" if stock["value"] > 0 else "OUT_OF_STOCK"
             variants = block.get("variants")
             if isinstance(variants, list):
+                result["variant_status"] = "RETURNED"
                 for variant in variants:
                     if not isinstance(variant, dict):
                         continue
@@ -88,7 +104,18 @@ def extract_product_metadata(payload, product_url=None):
                             "price_formatted": child.get("priceFmt"),
                             "stock": child.get("stock"),
                         })
-    required = ("product_name", "product_id", "shop_name")
-    if all(result.get(key) not in (None, "") for key in required):
+
+    has_identity = all(result.get(key) not in (None, "") for key in (
+        "product_id", "shop_name"
+    ))
+    has_name = bool(result.get("product_name"))
+    has_price = result.get("price") is not None
+    if has_identity and has_name and has_price:
         result["data_status"] = "METADATA_RECEIVED"
+    elif has_identity and has_name:
+        result["data_status"] = "METADATA_PARTIAL"
+    elif has_identity:
+        result["data_status"] = "IDENTITY_ONLY"
+    else:
+        result["data_status"] = "INCOMPLETE"
     return result
