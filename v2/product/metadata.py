@@ -70,51 +70,51 @@ def extract_product_metadata(payload, product_url=None):
                 "data_item_fields": sorted({str(key) for item in blocks for key in item.keys()}),
             })
             for block in blocks:
-            # Tokopedia places the actual product title in ProductHighlight data.name.
-            block_name = block.get("name")
-            if isinstance(block_name, str) and block_name.strip() and not result["product_name"]:
-                result["product_name"] = block_name.strip()
-            price = block.get("price")
-            if isinstance(price, dict) and result["price"] is None:
-                result["price"] = price.get("value")
-                result["currency"] = price.get("currency")
-                result["price_formatted"] = price.get("priceFmt")
-                result["discount_percent"] = price.get("discPercentage")
-            stock = block.get("stock")
-            if isinstance(stock, dict):
-                result["stock"] = stock.get("value")
-                result["stock_wording"] = stock.get("stockWording")
-                if stock.get("useStock") is True and isinstance(stock.get("value"), (int, float)):
-                    result["availability"] = "IN_STOCK" if stock["value"] > 0 else "OUT_OF_STOCK"
-            variants = block.get("variants")
-            if isinstance(variants, list):
-                result["variant_status"] = "RETURNED"
-                for variant in variants:
-                    if not isinstance(variant, dict):
-                        continue
-                    options = variant.get("option", [])
-                    if not isinstance(options, list):
-                        options = []
-                    result["variants"].append({
-                        "name": variant.get("name"),
-                        "identifier": variant.get("identifier"),
-                        "options": [
-                            {"value": option.get("value"), "stock": option.get("stock")}
-                            for option in options if isinstance(option, dict)
-                        ],
-                    })
-            children = block.get("children")
-            if isinstance(children, list):
-                for child in children:
-                    if isinstance(child, dict):
-                        result["variant_children"].append({
-                            "product_id": child.get("productID"),
-                            "name": child.get("productName"),
-                            "option_name": child.get("optionName"),
-                            "price": child.get("price"),
-                            "price_formatted": child.get("priceFmt"),
-                            "stock": child.get("stock"),
+                # Tokopedia places the actual product title in ProductHighlight data.name.
+                block_name = block.get("name")
+                if isinstance(block_name, str) and block_name.strip() and not result["product_name"]:
+                    result["product_name"] = block_name.strip()
+                price = block.get("price")
+                if isinstance(price, dict) and result["price"] is None:
+                    result["price"] = price.get("value")
+                    result["currency"] = price.get("currency")
+                    result["price_formatted"] = price.get("priceFmt")
+                    result["discount_percent"] = price.get("discPercentage")
+                stock = block.get("stock")
+                if isinstance(stock, dict):
+                    result["stock"] = stock.get("value")
+                    result["stock_wording"] = stock.get("stockWording")
+                    if stock.get("useStock") is True and isinstance(stock.get("value"), (int, float)):
+                        result["availability"] = "IN_STOCK" if stock["value"] > 0 else "OUT_OF_STOCK"
+                variants = block.get("variants")
+                if isinstance(variants, list):
+                    result["variant_status"] = "RETURNED"
+                    for variant in variants:
+                        if not isinstance(variant, dict):
+                            continue
+                        options = variant.get("option", [])
+                        if not isinstance(options, list):
+                            options = []
+                        result["variants"].append({
+                            "name": variant.get("name"),
+                            "identifier": variant.get("identifier"),
+                            "options": [
+                                {"value": option.get("value"), "stock": option.get("stock")}
+                                for option in options if isinstance(option, dict)
+                            ],
                         })
+                children = block.get("children")
+                if isinstance(children, list):
+                    for child in children:
+                        if isinstance(child, dict):
+                            result["variant_children"].append({
+                                "product_id": child.get("productID"),
+                                "name": child.get("productName"),
+                                "option_name": child.get("optionName"),
+                                "price": child.get("price"),
+                                "price_formatted": child.get("priceFmt"),
+                                "stock": child.get("stock"),
+                            })
 
     has_identity = all(result.get(key) not in (None, "") for key in (
         "product_id", "shop_name"
