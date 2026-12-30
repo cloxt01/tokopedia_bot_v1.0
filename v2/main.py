@@ -1148,6 +1148,7 @@ def run_occ_capture(profile_dir=None, output_path=None, timeout_seconds=300, exe
         result = capture_checkout(
             profile_dir, output_path, timeout_seconds=timeout_seconds, headless=False,
             on_checkout_request=mark_checkout_request if ledger is not None else None,
+            expected_execution=record if ledger is not None else None,
         )
     except (RuntimeError, ValueError, OSError, ExecutionError) as exc:
         print("OCC CAPTURE FAILED")
@@ -1184,6 +1185,9 @@ def run_occ_capture(profile_dir=None, output_path=None, timeout_seconds=300, exe
         print("Important            : transaction_id is not treated as order_id.")
     print("Capture saved        : {}".format(output_path))
     print("Cookie/auth headers  : NOT_EXPORTED")
+    print("Checkout validation  : {}".format(result.get("checkout_validation", {}).get("status", "NOT_CHECKED")))
+    if result.get("blocked_final_mutations"):
+        print("Final mutation        : BLOCKED — live checkout did not match authorization")
     print("Payment              : MANUAL ONLY")
     if execution_id and ledger is not None:
         current = ledger.get(execution_id)
