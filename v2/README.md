@@ -1,21 +1,34 @@
 # V2 readiness and CLI prototype
 
-V2 berjalan lokal dan tidak melakukan checkout atau transaksi otomatis. Tahap inisialisasi memeriksa runtime, file cookie lokal, status sesi offline, parsing URL, lalu menyimpan detail produk yang dimasukkan dan diverifikasi manual ke SQLite lokal.
+V2 CLI-first. Cookie inspection includes a read-only Tokopedia PDP GraphQL API probe. The probe forwards a manually supplied local cookie file only to Tokopedia's GraphQL host and never prints cookie values.
 
-Dari root repository (Python 3.9+):
+From repository root (Python 3.9+):
 
     python v2/main.py
     python v2/main.py init
     python v2/main.py cookie-check --file "C:/path/to/cookie.txt"
     python v2/main.py session-check --file "C:/path/to/cookie.txt"
-    python v2/main.py product-url "https://www.tokopedia.com/nama-toko/nama-produk"
-    python v2/main.py product-init "https://www.tokopedia.com/nama-toko/nama-produk" --name "Nama produk" --price 125000 --variant "Hitam" --variant "Biru" --availability unknown
+    python v2/main.py cookie-api-check --file "C:/path/to/cookie.txt" --url "https://www.tokopedia.com/shop/product"
+    python v2/main.py product-url "https://www.tokopedia.com/shop/product"
     python -m unittest discover -s v2 -p "test_*.py"
 
-Perintah product-init mewajibkan nama dan harga yang dimasukkan manual. Opsi --variant dapat diulang. Availability menerima unknown, in_stock, atau out_of_stock. Data disimpan di v2/data/products.sqlite3; URL yang sama akan memperbarui catatan produk yang sudah ada. Nilai harga disimpan sebagai integer Rupiah. Catatan bersumber MANUAL, bukan hasil verifikasi marketplace.
+## Cookie API probe
 
-Cookie check tidak pernah menampilkan nilai cookie. Pemeriksaan lokal tidak dapat membuktikan sesi remote masih valid; session status selalu UNVERIFIED sampai pengguna memeriksa login secara manual di website atau aplikasi resmi.
+The probe sends a read-only `PDPGetLayoutQuery` request to `https://gql.tokopedia.com/graphql/PDPGetLayoutQuery`, using the shop and product slugs parsed from the URL. It does not call add-to-cart, checkout, payment, or any mutation.
 
-Product URL parser dan katalog tidak melakukan request ke Tokopedia. Nama, harga, varian, dan availability harus dimasukkan berdasarkan pemeriksaan manual. Tidak ada browser automation, bypass proteksi, maupun checkout otomatis.
+Possible outcomes:
+- `API_OK`: the endpoint returned HTTP 200.
+- `PRODUCT_DATA_RECEIVED`: the response contained a product ID.
+- `REQUEST_REJECTED`: the API rejected the request (for example HTTP 403/429).
+- `TIMEOUT` / `NETWORK_ERROR`: no usable response was received.
+- `authentication=UNVERIFIED`: always retained unless a dedicated, reliable account identity check is implemented.
 
-Readiness memvalidasi data rencana yang dimasukkan manual. Status ready bukan bukti stok atau jaminan pembelian. Branch main tetap menjadi referensi V1 dan tidak diubah.
+Important: PDP data may be public. A successful product response proves API reachability and that the query was served; it does **not** prove that the supplied cookie belongs to a logged-in account or is valid for authenticated actions. Do not interpret HTTP 200 as authenticated.
+
+Cookie formats supported: Cookie request header, Playwright-style JSON cookie list, and JSON object containing a cookies list. Cookie entries are forwarded only when their domain is `tokopedia.com` or a subdomain of it. Do not paste cookie contents into chat, logs, screenshots, or Git.
+
+## Product catalog
+
+`product-init` remains a manual local catalog utility. Product name, price, variants, and availability are manually entered; they are not fetched or verified by the marketplace API. SQLite file: `v2/data/products.sqlite3`.
+
+No browser automation, anti-bot bypass, checkout, or payment is implemented by this probe. V1 and its checkout code remain unchanged.
