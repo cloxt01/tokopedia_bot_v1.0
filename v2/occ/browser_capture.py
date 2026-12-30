@@ -19,6 +19,7 @@ CAPTURE_OPERATIONS = {"update_cart_v2", "checkout"}
 SENSITIVE_KEY = re.compile(
     r"(cookie|authorization|x-auth|token|signature|pipo|payment_instrument|"
     r"phone|receiver|recipient|geolocation|latitude|longitude|address_name|"
+    r"district_id|city_id|province_id|customer_id|postal_code|"
     r"address_line|postal_code|email|msisdn|customer_name|customer_email)",
     re.IGNORECASE,
 )
