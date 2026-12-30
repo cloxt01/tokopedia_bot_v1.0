@@ -17,7 +17,8 @@ from checkout.preparation import build_readiness, load_json_profile
 from cart.add_to_cart import add_product_to_cart, AddToCartError
 from cart.checkout_page import fetch_cart_info, CheckoutPageError
 from checkout.final_review import evaluate_final_checkout
-from cart.store import latest_cart, save_cart, save_checkout_cost_snapshot, update_cart_checkout_snapshot
+from checkout.preflight import evaluate_checkout_preflight
+from cart.store import latest_cart, latest_checkout_cost_snapshot, save_cart, save_checkout_cost_snapshot, update_cart_checkout_snapshot
 
 DATA_DIR = Path(__file__).resolve().parent / "data"
 
@@ -445,6 +446,58 @@ def run_stock_check(cookie_path, product_id):
     print("Source               : TOKOPEDIA_PDP_READ_ONLY")
     print("Note                 : Stok adalah observasi PDP saat diperiksa, bukan jaminan stok checkout.")
     return 0 if result["status"] != "DATA_UNAVAILABLE" else 2
+
+
+
+
+def run_checkout_preflight(cookie_path, product_id, address_path=None):
+    """Combine local preparation and latest saved checkout evidence; no checkout request."""
+    database = DATA_DIR / "products.sqlite3"
+    product = get_product(database, product_id)
+    if product is None:
+        print("CHECKOUT PREFLIGHT FAILED")
+        print("reason               : Catalog product {} was not found.".format(product_id))
+        return 2
+
+    history = get_product_history(database, product_id, limit=1)
+    latest = history[0] if history else None
+    cookie_report = inspect_cookie_file(cookie_path)
+    account_report = check_account_cookie(cookie_path)
+    cart = latest_cart(database, product_id)
+    address, address_source = _checkout_address_for_product(
+        database, product_id, address_path
+    )
+    cost_snapshot = latest_checkout_cost_snapshot(database, product_id)
+    report = evaluate_checkout_preflight(
+        product, latest, cookie_report, account_report,
+        cart, address, cost_snapshot,
+    )
+
+    print("UNIFIED CHECKOUT PREFLIGHT #{}".format(product_id))
+    print("Product              : {}".format(product.get("product_name")))
+    print("Marketplace ID       : {}".format(product.get("marketplace_product_id") or "UNKNOWN"))
+    print("PDP snapshot          : {}".format((latest or {}).get("captured_at") or "NOT_AVAILABLE"))
+    print("Cart record           : {}".format("LOADED" if cart else "NOT_AVAILABLE"))
+    print("Address source        : {}".format(address_source))
+    print("Account authentication: {}".format(account_report.get("authentication") or "UNVERIFIED"))
+    print("Cost snapshot ID      : {}".format(report.get("cost_snapshot_id") or "NOT_AVAILABLE"))
+    print("")
+    print("[PREPARATION]")
+    for name, item in report["checks"]["preparation"].items():
+        print("  {:24} {}".format(name, item.get("status")))
+    print("[FINAL CHECKOUT]")
+    for item in report["checks"]["final_checkout"]:
+        print("  {:24} {}".format(item.get("name"), item.get("status")))
+    print("")
+    print("Preparation status    : {}".format(report["preparation_status"]))
+    print("Final checkout status : {}".format(report["final_checkout_status"]))
+    print("Reconciliation delta  : {}".format(report.get("reconciliation_delta")))
+    print("FINAL PREFLIGHT       : {}".format(report["status"]))
+    print("Cart mutation         : {}".format(report["cart_mutation"]))
+    print("Order submission      : {}".format(report["order_submission"]))
+    print("Payment execution     : {}".format(report["payment_execution"]))
+    print("Note                  : {}".format(report["note"]))
+    return 0 if report["status"] == "READY_FOR_MANUAL_REVIEW" else 2
 
 
 
@@ -955,6 +1008,10 @@ def main():
     stock_check = sub.add_parser("stock-check", help="Refresh PDP and compare product and variant stock with prior snapshot")
     stock_check.add_argument("product_id", type=int)
     stock_check.add_argument("--file", required=True, help="Local Tokopedia cookie file")
+    checkout_preflight = sub.add_parser("checkout-preflight", help="Combine saved preparation and checkout evidence without marketplace mutation")
+    checkout_preflight.add_argument("product_id", type=int)
+    checkout_preflight.add_argument("--file", required=True, help="Local Tokopedia cookie file")
+    checkout_preflight.add_argument("--address-file", help="Optional fallback AddressProfile.json")
     checkout_ready = sub.add_parser("checkout-ready", help="Assess local checkout preparation; does not place an order")
     checkout_ready.add_argument("product_id", type=int)
     checkout_ready.add_argument("--file", required=True, help="Local Tokopedia cookie file")
@@ -1033,6 +1090,8 @@ def main():
         return run_price_check(args.file, args.product_id)
     elif args.command == "stock-check":
         return run_stock_check(args.file, args.product_id)
+    elif args.command == "checkout-preflight":
+        return run_checkout_preflight(args.file, args.product_id, args.address_file)
     elif args.command == "checkout-ready":
         return run_checkout_ready(args.file, args.product_id, args.address_file)
     elif args.command == "add-to-cart":
