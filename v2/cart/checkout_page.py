@@ -156,11 +156,57 @@ def _extract_payment_methods(data):
             "is_disabled": gateway.get("is_disabled") is True,
             "preselect": gateway.get("preselect") is True,
             "has_payment_plan": gateway.get("has_payment_plan") is True,
+            "validate_promo_param": str(gateway.get("validate_promo_param") or ""),
             "fee_details": fees,
             "installment_options": plans,
         })
     return methods
 
+
+
+def _extract_checkout_request_context(data):
+    """Capture the safe fields needed to replay payment-widget selection."""
+    orders = []
+    for logistic in data.get("logistic") or []:
+        if not isinstance(logistic, dict) or not logistic.get("unique_id"):
+            continue
+        chosen = None
+        for option in logistic.get("shipping_options") or []:
+            if not isinstance(option, dict):
+                continue
+            children = [child for child in (option.get("children") or []) if isinstance(child, dict)]
+            selected_children = [child for child in children if child.get("is_selected") is True]
+            if selected_children:
+                chosen = selected_children[0]
+                break
+            if option.get("is_selected") is True:
+                chosen = option
+                break
+        if chosen is None or not chosen.get("tts_id"):
+            continue
+        insurance = chosen.get("insurance") if isinstance(chosen.get("insurance"), dict) else {}
+        orders.append({
+            "unique_id": str(logistic["unique_id"]),
+            "shipping": {
+                "tts_id": str(chosen["tts_id"]),
+                "is_insurance": insurance.get("is_selected") is True,
+            },
+        })
+    promo = data.get("promo") if isinstance(data.get("promo"), dict) else {}
+    voucher_fields = ("__typename", "voucher_id", "voucher_type_id", "voucher_code", "voucher_metadata")
+    vouchers = []
+    for voucher in promo.get("selected_voucher_meta") or []:
+        if isinstance(voucher, dict):
+            vouchers.append({key: voucher.get(key) for key in voucher_fields if key in voucher})
+    return {
+        "orders": orders,
+        "promo": {
+            "is_user_selected_voucher": bool(vouchers),
+            "attempted_promotion_payment_code": "",
+            "selected_voucher_meta": vouchers,
+        },
+        "bonus": {"is_bonus": False},
+    }
 
 def extract_cart_info(payload, expected_product_id):
     """Extract one matching cart row from a checkout-page GraphQL response."""
@@ -227,6 +273,8 @@ def extract_cart_info(payload, expected_product_id):
                             "source": "marketplace_checkout_page",
                             "checkout_address": _extract_checkout_address(address_group),
                             "payment_methods": _extract_payment_methods(data),
+                            "selected_payment_gateway": next((str(method.get("code") or "") for method in _extract_payment_methods(data) if method.get("preselect")), ""),
+                            "checkout_request_context": _extract_checkout_request_context(data),
                             "checkout_cost_source": _extract_checkout_cost_source(data, item),
                         }
                         required_fields = ("cart_id", "product_id", "quantity", "shop_id", "warehouse_id")
@@ -237,7 +285,7 @@ def extract_cart_info(payload, expected_product_id):
     )
 
 
-def fetch_cart_info(cookie_file, address, expected_product_id, timeout=20):
+def fetch_cart_info(cookie_file, address, expected_product_id, timeout=20,\n                    selected_payment_method=None, checkout_request_context=None):
     """Fetch checkout page and return only the cart row matching expected_product_id."""
     try:
         cookie, _ = _cookie_header(cookie_file)
@@ -249,8 +297,7 @@ def fetch_cart_info(cookie_file, address, expected_product_id, timeout=20):
     if missing:
         raise CheckoutPageError("AddressProfile tidak lengkap: " + ", ".join(missing))
 
-    variables = {
-        "param": {
+    param = {
             "chosen_address": {
                 "mode": 1,
                 "address_id": str(address["address_id"]),
@@ -264,7 +311,33 @@ def fetch_cart_info(cookie_file, address, expected_product_id, timeout=20):
             },
             "last_action": ""
         }
-    }
+    if selected_payment_method is not None:
+        if not isinstance(selected_payment_method, dict):
+            raise CheckoutPageError("Metadata metode pembayaran tidak valid.")
+        gateway_code = str(selected_payment_method.get("code") or "").strip()
+        validate_param = str(selected_payment_method.get("validate_promo_param") or "").strip()
+        context = checkout_request_context if isinstance(checkout_request_context, dict) else {}
+        orders = context.get("orders")
+        if not gateway_code or not validate_param or not isinstance(orders, list) or not orders:
+            raise CheckoutPageError("Checkout belum memiliki metadata gateway atau pengiriman yang cukup.")
+        param.update({
+            "orders": orders,
+            "last_action": "payment_widget",
+            "bonus": context.get("bonus") or {"is_bonus": False},
+            "payment": {
+                "current_payment_gateway": gateway_code,
+                "validate_promo_param": validate_param,
+                "current_tenure_type": "",
+                "registered_redirect_url": "",
+                "selected_sub_gateway": [],
+            },
+            "promo": context.get("promo") or {
+                "is_user_selected_voucher": False,
+                "attempted_promotion_payment_code": "",
+                "selected_voucher_meta": [],
+            },
+        })
+    variables = {"param": param}
     body = json.dumps([{
         "operationName": "marketplace_checkout_page",
         "variables": variables,
