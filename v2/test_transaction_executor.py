@@ -80,6 +80,15 @@ class TransactionExecutorTests(unittest.TestCase):
         self.assertEqual("ORDER_CONFIRMED", verified["status"])
         self.assertEqual("MANUAL_PAYMENT_REQUIRED", verified["payment_status"])
 
+    def test_payment_transaction_id_cannot_be_used_as_order_id(self):
+        record = self.ledger.prepare(self.summary)
+        self.ledger.authorize(record["execution_id"], record["confirmation_phrase"])
+        self.ledger.mark_submission_started(record["execution_id"])
+        with self.assertRaises(ValueError):
+            self.ledger.mark_order_verified(
+                record["execution_id"], "TX-456", "TX-456"
+            )
+
     def test_cannot_mark_order_confirmed_without_verified_submission(self):
         record = self.ledger.prepare(self.summary)
         with self.assertRaises(ExecutionError):
