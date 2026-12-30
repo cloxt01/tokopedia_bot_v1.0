@@ -509,7 +509,7 @@ def run_add_to_cart(cookie_path, product_id, address_path, quantity=1, variant_p
     try:
         result = add_product_to_cart(
             database, product, cookie_path, address, quantity,
-            variant_product_id=variant_product_id
+            variant_product_id=variant_product_id, account_id=account.get("account_id")
         )
     except (AddToCartError, OSError, ValueError) as exc:
         print("ADD TO CART FAILED")
