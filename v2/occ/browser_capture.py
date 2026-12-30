@@ -73,6 +73,7 @@ def _parse_graphql_request(request):
 def _safe_headers(headers):
     lower = {str(k).lower(): str(v) for k, v in (headers or {}).items()}
     safe = {k: lower[k] for k in SAFE_HEADER_NAMES if k in lower}
+    safe["observed_header_names"] = sorted(lower)
     safe["sensitive_header_presence"] = {
         name: name in lower for name in sorted(AUTH_HEADER_NAMES)
     }
