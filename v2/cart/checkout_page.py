@@ -64,7 +64,22 @@ def extract_cart_info(payload, expected_product_id):
     """Extract one matching cart row from a checkout-page GraphQL response."""
     first = _first_payload(payload)
     if first.get("errors"):
-        raise CheckoutPageError("GraphQL checkout page mengembalikan error.")
+        # Surface only safe GraphQL diagnostics; never echo request headers,
+        # cookies, address variables, or the raw response body.
+        errors = first.get("errors") or []
+        summaries = []
+        for item in errors[:3]:
+            if not isinstance(item, dict):
+                continue
+            message = str(item.get("message") or "GraphQL error").replace("\\n", " ").strip()
+            extensions = item.get("extensions") if isinstance(item.get("extensions"), dict) else {}
+            code = extensions.get("code") or extensions.get("error_code")
+            summary = message[:140]
+            if code not in (None, ""):
+                summary += " [code={}]".format(str(code)[:40])
+            summaries.append(summary)
+        detail = "; ".join(summaries) if summaries else "GraphQL error tanpa detail aman."
+        raise CheckoutPageError("GraphQL checkout page: " + detail)
     root = ((first.get("data") or {}).get("marketplace_checkout_page") or {})
     data = root.get("data") or {}
     if root.get("status") != "OK":
