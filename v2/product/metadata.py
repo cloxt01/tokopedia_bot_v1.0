@@ -79,6 +79,9 @@ def extract_product_metadata(payload, product_url=None):
                     result["price"] = price.get("value")
                     result["currency"] = price.get("currency")
                     result["price_formatted"] = price.get("priceFmt")
+                    if not result["currency"] and isinstance(result["price_formatted"], str):
+                        if result["price_formatted"].strip().startswith("Rp"):
+                            result["currency"] = "IDR"
                     result["discount_percent"] = price.get("discPercentage")
                 stock = block.get("stock")
                 if isinstance(stock, dict):
@@ -87,7 +90,10 @@ def extract_product_metadata(payload, product_url=None):
                     if stock.get("useStock") is True and isinstance(stock.get("value"), (int, float)):
                         result["availability"] = "IN_STOCK" if stock["value"] > 0 else "OUT_OF_STOCK"
                 variants = block.get("variants")
-                if isinstance(variants, list):
+                variant_info = block.get("variant")
+                if isinstance(variant_info, dict) and variant_info.get("isVariant") is False:
+                    result["variant_status"] = "NOT_APPLICABLE"
+                elif isinstance(variants, list):
                     result["variant_status"] = "RETURNED"
                     for variant in variants:
                         if not isinstance(variant, dict):
