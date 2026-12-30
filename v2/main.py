@@ -6,7 +6,7 @@ from session.cookie_manager import inspect_cookie_file
 from session.session_checker import inspect_session
 from session.marketplace_probe import probe_cookie_api
 from product.url_parser import parse_product_url
-from product.catalog import save_product
+from product.catalog import save_product, list_products, get_product, update_product, remove_product
 
 DATA_DIR = Path(__file__).resolve().parent / "data"
 
@@ -106,6 +106,62 @@ def run_product_init(url, name, price, variants, availability):
     return 0
 
 
+
+def run_product_list():
+    products = list_products(DATA_DIR / "products.sqlite3")
+    print("PRODUCT CATALOG")
+    if not products:
+        print("Belum ada produk terdaftar.")
+        return 0
+    print("{:<5} {:<34} {:>14}  {:<16}".format("ID", "PRODUCT", "PRICE (IDR)", "AVAILABILITY"))
+    for item in products:
+        print("{:<5} {:<34} {:>14,}  {:<16}".format(
+            item["id"], item["product_name"][:34], item["price"], item["availability"]
+        ))
+    print("Total products       : {}".format(len(products)))
+    return 0
+
+
+def run_product_show(product_id):
+    item = get_product(DATA_DIR / "products.sqlite3", product_id)
+    if item is None:
+        print("Produk dengan ID {} tidak ditemukan.".format(product_id))
+        return 2
+    show({key: value for key, value in item.items() if key != "id"}, "PRODUCT DETAIL #{}".format(product_id))
+    return 0
+
+
+def run_product_update(product_id, url, name, price, variants, clear_variants, availability):
+    if all(value is None for value in (url, name, price, availability)) and not variants and not clear_variants:
+        print("Tidak ada perubahan. Isi minimal satu opsi update.")
+        return 2
+    try:
+        item = update_product(
+            DATA_DIR / "products.sqlite3", product_id, url=url, name=name,
+            price=price, variants=variants if variants else None,
+            clear_variants=clear_variants, availability=availability
+        )
+    except (ValueError, KeyError, OSError) as exc:
+        print("PRODUCT UPDATE FAILED")
+        print("reason               : {}".format(exc))
+        return 2
+    show(item, "PRODUCT UPDATED")
+    return 0
+
+
+def run_product_remove(product_id, confirmed=False):
+    if not confirmed:
+        answer = input("Hapus produk ID {} dari katalog? [y/N]: ".format(product_id)).strip().lower()
+        if answer not in ("y", "yes"):
+            print("Dibatalkan.")
+            return 1
+    if not remove_product(DATA_DIR / "products.sqlite3", product_id):
+        print("Produk dengan ID {} tidak ditemukan.".format(product_id))
+        return 2
+    print("PRODUCT REMOVED")
+    print("product_id           : {}".format(product_id))
+    return 0
+
 def menu():
     while True:
         print("\n" + "=" * 42)
@@ -176,6 +232,21 @@ def main():
         "--availability", choices=("unknown", "in_stock", "out_of_stock"),
         default="unknown"
     )
+
+    product_list = sub.add_parser("product-list", help="List products in the local catalog")
+    product_show = sub.add_parser("product-show", help="Show one catalog product by local ID")
+    product_show.add_argument("product_id", type=int)
+    product_update = sub.add_parser("product-update", help="Update a local catalog product")
+    product_update.add_argument("product_id", type=int)
+    product_update.add_argument("--url")
+    product_update.add_argument("--name")
+    product_update.add_argument("--price", type=int)
+    product_update.add_argument("--variant", action="append", default=[])
+    product_update.add_argument("--clear-variants", action="store_true")
+    product_update.add_argument("--availability", choices=("unknown", "in_stock", "out_of_stock"))
+    product_remove = sub.add_parser("product-remove", help="Remove a product from the local catalog")
+    product_remove.add_argument("product_id", type=int)
+    product_remove.add_argument("--yes", action="store_true", help="Skip confirmation")
     args = parser.parse_args()
     if args.command is None:
         menu()
@@ -193,6 +264,18 @@ def main():
         return run_product_init(
             args.url, args.name, args.price, args.variant, args.availability
         )
+
+    elif args.command == "product-list":
+        return run_product_list()
+    elif args.command == "product-show":
+        return run_product_show(args.product_id)
+    elif args.command == "product-update":
+        return run_product_update(
+            args.product_id, args.url, args.name, args.price, args.variant,
+            args.clear_variants, args.availability
+        )
+    elif args.command == "product-remove":
+        return run_product_remove(args.product_id, args.yes)
 
 
 if __name__ == "__main__":
