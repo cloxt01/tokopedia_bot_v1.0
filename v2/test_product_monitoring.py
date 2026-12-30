@@ -1,3 +1,4 @@
+import json
 import unittest
 
 from product.monitoring import compare_snapshots, latest_changes
@@ -42,6 +43,43 @@ class ProductMonitoringTests(unittest.TestCase):
             {item["field"] for item in changes},
             {"rating", "review_count", "sold_label", "availability", "stock_value"},
         )
+
+    def test_detects_variant_stock_price_and_buyable_changes(self):
+        previous = {"metadata_json": json.dumps({"variant_children": [
+            {"product_id": "6724267653", "name": "Cokelat", "price": 55840,
+             "stock": {"stock": "3", "isBuyable": True}},
+            {"product_id": "6724267655", "name": "PINK", "price": 55840,
+             "stock": {"stock": "9", "isBuyable": True}},
+        ]})}
+        current = {"metadata_json": json.dumps({"variant_children": [
+            {"product_id": "6724267653", "name": "Cokelat", "price": 52840,
+             "stock": {"stock": "2", "isBuyable": True}},
+            {"product_id": "6724267655", "name": "PINK", "price": 55840,
+             "stock": {"stock": "9", "isBuyable": False}},
+        ]})}
+        changes = compare_snapshots(previous, current)
+        fields = {item["field"] for item in changes}
+        self.assertEqual(fields, {
+            "variant[6724267653].price",
+            "variant[6724267653].stock",
+            "variant[6724267655].is_buyable",
+        })
+
+    def test_detects_variant_added_and_removed(self):
+        previous = {"metadata_json": json.dumps({"variant_children": [
+            {"product_id": "one", "price": 100, "stock": {"stock": "2"}}
+        ]})}
+        current = {"metadata_json": json.dumps({"variant_children": [
+            {"product_id": "two", "price": 100, "stock": {"stock": "2"}}
+        ]})}
+        changes = compare_snapshots(previous, current)
+        self.assertEqual(
+            {item["field"] for item in changes},
+            {"variant[one].presence", "variant[two].presence"},
+        )
+
+    def test_ignores_missing_variant_metadata(self):
+        self.assertEqual(compare_snapshots({}, {"metadata_json": "{bad"}), [])
 
     def test_baseline_when_only_one_snapshot_exists(self):
         result = latest_changes([{"id": 1, "captured_at": "2026-12-30T00:00:00+00:00"}])
