@@ -91,3 +91,19 @@ Every successful `product-check` stores the normalized PDP payload in the append
 - Variant `isBuyable` flag when returned by PDP
 
 Variant comparisons use the Tokopedia child product ID when available. Missing variant fields are not inferred. Stock and buyability are observations returned by PDP at capture time, not a guarantee of future sellable inventory. Older snapshots without variant metadata remain valid and simply do not contribute variant comparisons.
+
+
+### Price Checker V2 (CLI)
+
+Refresh a catalog product from the read-only PDP endpoint, save the returned snapshot, and compare its PDP product price with the previous snapshot:
+
+    python v2/main.py price-check 1 --file "C:/path/to/cookie.txt"
+
+Possible statuses:
+- `BASELINE_SAVED`: first usable PDP price recorded, with no prior PDP price baseline.
+- `PRICE_UP` / `PRICE_DOWN`: numeric price movement in the same currency.
+- `NO_CHANGE`: same numeric price and currency.
+- `CURRENCY_CHANGED`: currency differs; no amount delta is calculated.
+- `DATA_UNAVAILABLE`: PDP did not return a valid numeric price.
+
+The checker verifies the returned marketplace product ID against the catalog ID when one is already known. Failed requests and product-ID mismatches do not update the catalog. It uses the PDP product price only; it does not reuse V1 cart `total_product_price`, shipping, address, payment, or checkout fields. A successful check is a read-only observation, not a checkout quote.
