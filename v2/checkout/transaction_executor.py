@@ -212,6 +212,8 @@ class TransactionExecutor:
     def mark_order_verified(self, execution_id, order_id, transaction_id=None):
         if not str(order_id or "").strip():
             raise ValueError("A marketplace-verified order_id is required.")
+        if transaction_id not in (None, "") and str(order_id).strip() == str(transaction_id).strip():
+            raise ValueError("Checkout/payment transaction_id cannot be used as order_id.")
         with closing(self._connect()) as connection:
             with connection:
                 cursor = connection.execute("""
