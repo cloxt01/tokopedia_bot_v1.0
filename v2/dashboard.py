@@ -20,13 +20,19 @@ def connect():
 
 def page():
     with closing(connect()) as db:
-        plans = [json.loads(row[0]) for row in db.execute("SELECT data FROM plans ORDER BY id")]
+        plans = [dict(json.loads(row[1]), _id=row[0]) for row in db.execute("SELECT id, data FROM plans ORDER BY id")]
     rows = []
     for item in rank(plans):
         p = item["plan"]
         cells = [p["product"], p["variant"], p["priority"], p["price"],
                  ", ".join(item["issues"]) or "Siap"]
-        rows.append("<tr>" + "".join("<td>" + escape(str(c)) + "</td>" for c in cells) + "</tr>")
+        plan_id = p["_id"]
+        actions = (f'<a href="/edit?id={plan_id}">Edit</a> '
+                   f'<form method="post" action="/delete" style="display:inline">'
+                   f'<input type="hidden" name="id" value="{plan_id}">'
+                   f'<button>Hapus</button></form>')
+        rows.append("<tr>" + "".join("<td>" + escape(str(c)) + "</td>" for c in cells)
+                    + "<td>" + actions + "</td></tr>")
     return """<!doctype html><html lang="id"><meta charset="utf-8">
 <title>V2 Planning</title><style>
 body{font:16px system-ui;max-width:900px;margin:40px auto;padding:16px;background:#f4f6fa;color:#182238}
@@ -44,7 +50,7 @@ label{display:block;margin:10px 0}input,button{font:inherit;padding:8px}td,th{pa
 <label><input type="checkbox" name="address_ready"> Alamat siap</label>
 <label><input type="checkbox" name="payment_ready"> Pembayaran siap</label>
 <button>Simpan rencana</button></form>
-<h2>Daftar rencana</h2><table><tr><th>Produk</th><th>Varian</th><th>Prioritas</th><th>Harga</th><th>Status</th></tr>
+<h2>Daftar rencana</h2><table><tr><th>Produk</th><th>Varian</th><th>Prioritas</th><th>Harga</th><th>Status</th><th>Aksi</th></tr>
 """ + "".join(rows) + "</table></html>"
 
 
@@ -56,13 +62,35 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(body.encode("utf-8"))
 
     def do_GET(self):
+        if self.path.startswith("/edit?"):
+            try:
+                plan_id = int(parse_qs(self.path.split("?", 1)[1])["id"][0])
+                with closing(connect()) as db:
+                    row = db.execute("SELECT data FROM plans WHERE id=?", (plan_id,)).fetchone()
+                if row is None:
+                    self.respond(404, "Rencana tidak ditemukan")
+                    return
+                p = json.loads(row[0])
+                fields = []
+                for key in ("product", "variant", "price", "budget", "balance", "priority", "schedule"):
+                    value = escape(str(p.get(key, "")), quote=True)
+                    fields.append(f'<label>{key} <input name="{key}" value="{value}" required></label><br>')
+                for key in ("address_ready", "payment_ready"):
+                    checked = "checked" if p.get(key) is True else ""
+                    fields.append(f'<label><input type="checkbox" name="{key}" {checked}> {key}</label><br>')
+                self.respond(200, '<!doctype html><meta charset="utf-8"><h1>Edit rencana</h1>'
+                             + f'<form method="post" action="/update"><input type="hidden" name="id" value="{plan_id}">'
+                             + "".join(fields) + '<button>Simpan</button></form><a href="/">Kembali</a>')
+            except (KeyError, ValueError):
+                self.respond(400, "ID tidak valid")
+            return
         if self.path != "/":
             self.respond(404, "Not found")
             return
         self.respond(200, page())
 
     def do_POST(self):
-        if self.path != "/plans":
+        if self.path not in ("/plans", "/update", "/delete"):
             self.respond(404, "Not found")
             return
         # Reject cross-origin browser submissions.
@@ -75,6 +103,15 @@ class Handler(BaseHTTPRequestHandler):
             if not 0 < size <= 8192:
                 raise ValueError("Invalid request size")
             data = parse_qs(self.rfile.read(size).decode("utf-8"))
+            if self.path == "/delete":
+                plan_id = int(data["id"][0])
+                with closing(connect()) as db:
+                    db.execute("DELETE FROM plans WHERE id=?", (plan_id,))
+                    db.commit()
+                self.send_response(303)
+                self.send_header("Location", "/")
+                self.end_headers()
+                return
             p = {k: data[k][0] for k in ("product", "variant", "schedule")}
             for k in ("price", "budget", "balance", "priority"):
                 p[k] = int(data[k][0])
@@ -85,7 +122,14 @@ class Handler(BaseHTTPRequestHandler):
             if any(x for x in evaluate(p) if "ISO 8601" in x):
                 raise ValueError("Jadwal tidak valid")
             with closing(connect()) as db:
-                db.execute("INSERT INTO plans(data) VALUES (?)", (json.dumps(p),))
+                if self.path == "/update":
+                    plan_id = int(data["id"][0])
+                    cursor = db.execute("UPDATE plans SET data=? WHERE id=?", (json.dumps(p), plan_id))
+                    if cursor.rowcount == 0:
+                        self.respond(404, "Rencana tidak ditemukan")
+                        return
+                else:
+                    db.execute("INSERT INTO plans(data) VALUES (?)", (json.dumps(p),))
                 db.commit()
         except (KeyError, ValueError, UnicodeError):
             self.respond(400, "Input tidak valid")
