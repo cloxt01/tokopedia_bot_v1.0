@@ -1,6 +1,9 @@
 import unittest
 
-from checkout.preflight import evaluate_checkout_preflight
+if __package__:
+    from .checkout.preflight import evaluate_checkout_preflight
+else:
+    from checkout.preflight import evaluate_checkout_preflight
 
 
 class CheckoutPreflightTests(unittest.TestCase):
