@@ -17,11 +17,11 @@ class _NoRedirect(urllib.request.HTTPRedirectHandler):
     """Never forward an account cookie through an HTTP redirect."""
     def redirect_request(self, req, fp, code, msg, headers, newurl):
         return None
-QUERY = """query PDPGetLayoutQuery($shopDomain: String, $productKey: String, $layoutID: String, $apiVersion: Float) {
-  pdpGetLayout(shopDomain: $shopDomain, productKey: $productKey, layoutID: $layoutID, apiVersion: $apiVersion) {
+QUERY = """query PDPGetLayoutQuery($shopDomain: String, $productKey: String, $layoutID: String, $apiVersion: Float, $userLocation: pdpUserLocation, $extParam: String, $tokonow: pdpTokoNow, $deviceID: String) {
+  pdpGetLayout(shopDomain: $shopDomain, productKey: $productKey, layoutID: $layoutID, apiVersion: $apiVersion, userLocation: $userLocation, extParam: $extParam, tokonow: $tokonow, deviceID: $deviceID) {
     requestID
     pdpSession
-    basicInfo { id }
+    basicInfo { id: productID }
   }
 }"""
 
@@ -101,7 +101,14 @@ def probe_cookie_api(cookie_file, product_url, timeout=15):
         "shopDomain": parsed["shop_slug"],
         "productKey": parsed["product_slug"],
         "layoutID": "",
-        "apiVersion": 1
+        "apiVersion": 1,
+        "tokonow": {"shopID": "0", "whID": "0", "serviceType": "ooc"},
+        "deviceID": "",
+        "userLocation": {
+            "cityID": "0", "addressID": "0", "districtID": "0",
+            "postalCode": "", "latlon": ""
+        },
+        "extParam": ""
     }
     body = json.dumps([{
         "operationName": "PDPGetLayoutQuery",
@@ -140,6 +147,23 @@ def probe_cookie_api(cookie_file, product_url, timeout=15):
         basic = layout.get("basicInfo", {}) if isinstance(layout, dict) else {}
         product_id = basic.get("id") if isinstance(basic, dict) else None
         errors = first.get("errors") if isinstance(first, dict) else None
+        safe_errors = []
+        if isinstance(errors, list):
+            for error in errors[:5]:
+                if not isinstance(error, dict):
+                    continue
+                message = str(error.get("message", "GraphQL error"))
+                # Expose only short error text and stable GraphQL metadata; never echo request data.
+                safe_item = {"message": message[:240]}
+                if isinstance(error.get("extensions"), dict):
+                    ext = error["extensions"]
+                    for key in ("code", "status", "classification"):
+                        value = ext.get(key)
+                        if isinstance(value, (str, int, float, bool)):
+                            safe_item[key] = str(value)[:80]
+                if isinstance(error.get("path"), list):
+                    safe_item["path"] = [str(part)[:80] for part in error["path"][:8]]
+                safe_errors.append(safe_item)
 
         cookie_report.update(
             status="API_OK" if status == 200 else "API_HTTP_ERROR",
@@ -148,12 +172,15 @@ def probe_cookie_api(cookie_file, product_url, timeout=15):
             ),
             http_status=status,
             product_id=str(product_id) if product_id is not None else None,
+            graphql_errors=safe_errors,
             cookie_entries=count,
             cookie_sent=cookie_sent,
             authentication="UNVERIFIED",
             note=("Product PDP data returned. This does not prove account login."
                   if product_id else
-                  "API responded but did not return a product ID. Check URL or API response.")
+                  ("GraphQL rejected the query; inspect graphql_errors for the sanitized reason."
+                   if errors else
+                   "API responded but did not return a product ID."))
         )
         return cookie_report
     except urllib.error.HTTPError as exc:
