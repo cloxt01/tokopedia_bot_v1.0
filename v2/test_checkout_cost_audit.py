@@ -4,8 +4,12 @@ import sqlite3
 from contextlib import closing
 from pathlib import Path
 
-from checkout.cost_audit import calculate_checkout_cost
-from cart.store import save_checkout_cost_snapshot, latest_checkout_cost_snapshot
+if __package__:
+    from .checkout.cost_audit import calculate_checkout_cost
+    from .cart.store import save_checkout_cost_snapshot, latest_checkout_cost_snapshot
+else:
+    from checkout.cost_audit import calculate_checkout_cost
+    from cart.store import save_checkout_cost_snapshot, latest_checkout_cost_snapshot
 
 
 class CheckoutCostAuditTests(unittest.TestCase):
