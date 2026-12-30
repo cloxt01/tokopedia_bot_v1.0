@@ -748,6 +748,15 @@ def run_checkout_cost_audit(cookie_path, product_id, address_path=None, select=N
     print("Observed grand total : {}".format(result["components"]["observed_grand_total"]["amount"]))
     print("Estimated total      : {}".format(result["estimated_total"]["amount"]))
     print("Estimate status      : {}".format(result["estimate_status"]))
+    for label, key in (
+        ("Product discount", "product_discount_observed"),
+        ("Voucher observed", "aggregate_voucher_discount"),
+        ("Voucher applied", "voucher_discount_applied"),
+        ("Shipping discount", "aggregate_shipping_discount"),
+        ("Gateway fee duplicate", "gateway_fee_duplicate_of_service_fee"),
+    ):
+        component = result["components"].get(key) or {}
+        print("{:21}: {} ({})".format(label, component.get("amount"), component.get("status", "UNAVAILABLE")))
     print("Missing components  : {}".format(", ".join(result["missing_components"]) or "NONE"))
     print("Cart mutation        : NOT EXECUTED")
     print("Order / payment      : NOT EXECUTED")
