@@ -140,7 +140,6 @@ def calculate_checkout_cost(source):
     if not missing:
         estimated_total = (
             components["product_subtotal"]["amount"]
-            - (components["product_discount_observed"]["amount"] or 0)
             + components["shipping_selected"]["amount"]
             + components["shipping_insurance"]["amount"]
             + components["purchase_protection"]["amount"]

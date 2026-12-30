@@ -19,7 +19,7 @@ class CheckoutCostAuditTests(unittest.TestCase):
         self.assertEqual(result["components"]["product_discount_observed"]["amount"], 40000)
         self.assertEqual(result["components"]["shipping_selected"]["amount"], 15000)
         self.assertEqual(result["components"]["shipping_discount_observed"]["amount"], 5000)
-        self.assertEqual(result["estimated_total"]["amount"], 181000)
+        self.assertEqual(result["estimated_total"]["amount"], 221000)
         self.assertEqual(result["estimate_status"], "COMPLETE")
 
     def test_unselected_shipping_options_are_not_added(self):
