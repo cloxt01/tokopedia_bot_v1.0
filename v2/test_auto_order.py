@@ -43,6 +43,25 @@ class AutoOrderPlanTests(unittest.TestCase):
         args.update(overrides)
         return evaluate_auto_order_plan(**args)
 
+    def test_none_voucher_policy_requires_no_promotion(self):
+        policy = dict(self.policy, voucher_strategy="none")
+        promo = {"is_user_selected_voucher": False,
+                 "attempted_promotion_payment_code": "", "selected_voucher_meta": []}
+        checkout = dict(self.checkout, checkout_request_context={
+            "orders": [{"shipping": {"tts_id": "ship-1"}}], "promo": promo})
+        calc = dict(self.cost["calculation"])
+        calc["components"] = dict(calc["components"], aggregate_voucher_discount={"amount": 0})
+        cost = {"calculation": calc}
+        self.assertEqual("READY_FOR_TRANSACTION_AUTHORIZATION",
+                         self.evaluate(policy=policy, checkout=checkout, cost_snapshot=cost)["status"])
+        promo["selected_voucher_meta"] = [{"voucher_id": "test"}]
+        self.assertIn("voucher_policy", self.evaluate(policy=policy, checkout=checkout, cost_snapshot=cost)["blocking_checks"])
+        promo["selected_voucher_meta"] = []
+        calc["components"]["aggregate_voucher_discount"] = {"amount": 1000}
+        self.assertIn("voucher_policy", self.evaluate(policy=policy, checkout=checkout, cost_snapshot=cost)["blocking_checks"])
+        self.assertIn("voucher_policy", self.evaluate(policy=dict(policy, voucher_strategy="cheapest"),
+                      checkout=checkout, cost_snapshot=cost)["blocking_checks"])
+
     def test_ready_plan_never_submits_order_or_payment(self):
         result = self.evaluate()
         self.assertEqual("READY_FOR_TRANSACTION_AUTHORIZATION", result["status"])
