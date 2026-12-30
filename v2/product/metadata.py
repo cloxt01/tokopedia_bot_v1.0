@@ -99,7 +99,8 @@ def extract_product_metadata(payload, product_url=None):
                     result["price"] = price.get("value")
                     result["currency"] = price.get("currency")
                     result["price_formatted"] = price.get("priceFmt")
-                    if not result["currency"] and isinstance(result["price_formatted"], str):
+                    currency = result["currency"]
+                    if (currency is None or str(currency).strip().upper() in ("", "UNKNOWN", "N/A")) and isinstance(result["price_formatted"], str):
                         if result["price_formatted"].strip().startswith("Rp"):
                             result["currency"] = "IDR"
                     result["discount_percent"] = price.get("discPercentage")
@@ -107,8 +108,14 @@ def extract_product_metadata(payload, product_url=None):
                 if isinstance(stock, dict):
                     result["stock"] = stock.get("value")
                     result["stock_wording"] = stock.get("stockWording")
-                    if stock.get("useStock") is True and isinstance(stock.get("value"), (int, float)):
-                        result["availability"] = "IN_STOCK" if stock["value"] > 0 else "OUT_OF_STOCK"
+                    stock_value = stock.get("value")
+                    if stock.get("useStock") is True:
+                        try:
+                            numeric_stock = float(stock_value) if isinstance(stock_value, (int, float, str)) and str(stock_value).strip() else None
+                        except (TypeError, ValueError):
+                            numeric_stock = None
+                        if numeric_stock is not None:
+                            result["availability"] = "IN_STOCK" if numeric_stock > 0 else "OUT_OF_STOCK"
                 variants = block.get("variants")
                 variant_info = block.get("variant")
                 if isinstance(variant_info, dict) and variant_info.get("isVariant") is False:
