@@ -36,3 +36,14 @@ Jangan pernah mengirim cookie ke chat, menaruhnya di Git, atau menampilkan nilai
 - Tidak ada browser automation atau bypass proteksi marketplace.
 - Tidak ada add-to-cart, checkout, pembayaran, scheduler, atau notifikasi.
 - Branch `main` / V1 tidak diubah.
+
+
+## Product metadata check
+
+Gunakan perintah berikut untuk meminta data PDP secara read-only dan menampilkan metadata produk yang benar-benar dikembalikan API:
+
+    python v2/main.py cookie-api-check --file "C:/path/to/cookie.txt" --url "https://www.tokopedia.com/shop/product"
+
+Field yang dinormalisasi jika tersedia: nama produk, product ID, toko, shop ID, kategori, harga, diskon, stok, varian, rating, jumlah ulasan, dan label terjual. Field yang tidak dikembalikan ditampilkan sebagai `NOT_RETURNED` atau `UNKNOWN`, bukan ditebak.
+
+Setiap hasil diberi sumber `TOKOPEDIA_PDP_READ_ONLY` dan waktu pemeriksaan UTC. Harga dan stok dapat berubah sewaktu-waktu; hasil ini adalah snapshot saat request, bukan jaminan harga atau ketersediaan saat pembelian. Cookie hanya dikirim ke host GraphQL Tokopedia, tanpa mengikuti redirect.
