@@ -67,7 +67,7 @@ class StockCheckerTests(unittest.TestCase):
             {"product_id": "child-1", "stock": None}
         ]}}
         result = evaluate_stock(previous, current)
-        self.assertEqual(result["status"], "NO_CHANGE")
+        self.assertEqual(result["status"], "DATA_UNAVAILABLE")
 
     def test_same_stock_is_no_change(self):
         result = evaluate_stock({"stock_value": "5"}, {"stock_value": "5"})
