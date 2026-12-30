@@ -69,7 +69,11 @@ def run_cookie_api(path, url):
             for item in metadata["component_diagnostics"]:
                 print("  - {} [{}] fields={}".format(
                     item.get("component"), item.get("type"),
-                    "{}:{}".format(item.get("data_type"), ",".join(item.get("data_fields", [])))
+                    "{} len={} item_types={} item_fields={}".format(
+                        item.get("data_type"), item.get("data_length"),
+                        ",".join(item.get("data_item_types", [])),
+                        ",".join(item.get("data_item_fields", []))
+                    )
                 ))
         print("Note                 : Missing fields are not inferred; inspect PDP component fields if price/name are absent.")
     return 0 if report["status"] == "API_OK" else 2
