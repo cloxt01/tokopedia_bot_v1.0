@@ -19,7 +19,7 @@ GRAPHQL_HOST = "gql.tokopedia.com"
 CAPTURE_OPERATIONS = {"marketplace_checkout_page", "update_cart_v2", "checkout", "update_cart_occ_multi", "one_click_checkout"}
 SENSITIVE_KEY = re.compile(
     r"(cookie|authorization|x-auth|token|signature|pipo|payment_instrument|"
-    r"phone|receiver|recipient|geolocation|latitude|longitude|address_name|"
+    r"phone|receiver|recipient|geolocation|latitude|longitude|address_name|address_id|"
     r"district_id|city_id|province_id|customer_id|postal_code|"
     r"address_line|postal_code|email|msisdn|customer_name|customer_email|"
     r"payment_parameter|payment_metadata|payload|form_json|form|device_id)",
