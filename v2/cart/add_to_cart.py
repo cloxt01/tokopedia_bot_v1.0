@@ -5,6 +5,7 @@ import urllib.request
 
 from session.marketplace_probe import _NoRedirect, _cookie_header
 from cart.store import save_cart
+from cart.checkout_page import fetch_cart_info, CheckoutPageError
 
 API_URL = "https://gql.tokopedia.com/graphql/"
 
@@ -189,21 +190,40 @@ def add_product_to_cart(database_path, product, cookie_file, address, quantity=1
             }
         }
     }, "atcoccmulti", timeout).get("add_to_cart_occ_multi") or {}
-    result = add_data.get("data") or {}
-    carts = result.get("carts") or []
-    if result.get("success") is not True or not carts:
-        reason = result.get("message") or add_data.get("error_message") or "Marketplace tidak mengonfirmasi Add to Cart."
-        raise AddToCartError(str(reason)[:240])
-    matching = next((c for c in carts if isinstance(c, dict)
-                     and str(c.get("product_id")) == selected_id
-                     and c.get("cart_id") and c.get("shop_id") and c.get("warehouse_id")), None)
-    if matching is None:
-        raise AddToCartError("Response tidak memuat cart_id dan identitas cart yang lengkap.")
-    saved = save_cart(database_path, product["id"], account_id, matching)
+    # Mutation responses vary by account/session. Do not treat their message alone
+    # as proof of success; read the cart page and match the selected product instead.
+    try:
+        matching = fetch_cart_info(
+            cookie_file, address, selected_id, timeout=timeout
+        )
+    except CheckoutPageError as exc:
+        raise AddToCartError(
+            "Mutation sudah dikirim, tetapi checkout page belum dapat memverifikasi cart. "
+            "JANGAN ulangi add-to-cart; cek keranjang Tokopedia terlebih dahulu. "
+            + str(exc)[:180]
+        ) from None
+
+    persisted_cart = {
+        "cart_id": matching["cart_id"],
+        "product_id": matching["product_id"],
+        "quantity": matching["quantity"],
+        "shop_id": matching["shop_id"],
+        "warehouse_id": matching["warehouse_id"],
+        "notes": "",
+        "__typename": "CheckoutPageCartProductType",
+    }
+    saved = save_cart(
+        database_path, product["id"], account_id, persisted_cart,
+        checkout_data=matching
+    )
     return {
-        "status": "ADDED", "cart": matching, "record_id": saved["id"],
-        "created_at": saved["created_at"], "cookie_entries": cookie_count,
-        "message": (result.get("message") or ["Add to Cart berhasil."])[0]
-                   if isinstance(result.get("message"), list) and result.get("message")
-                   else "Add to Cart berhasil dan cart tersimpan ke database."
+        "status": "CART_VERIFIED",
+        "cart": persisted_cart,
+        "checkout": matching,
+        "record_id": saved["id"],
+        "created_at": saved["created_at"],
+        "verified_at": saved["verified_at"],
+        "verification_status": saved["verification_status"],
+        "cookie_entries": cookie_count,
+        "message": "Cart ditemukan dan diverifikasi melalui marketplace_checkout_page."
     }
