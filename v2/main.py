@@ -13,6 +13,7 @@ from product.price_checker import evaluate_price
 from product.stock_checker import evaluate_stock
 from product.priority import rank_products
 from product.variants import inspect_product_variants
+from checkout.preparation import build_readiness, load_json_profile
 
 DATA_DIR = Path(__file__).resolve().parent / "data"
 
@@ -442,6 +443,42 @@ def run_stock_check(cookie_path, product_id):
     return 0 if result["status"] != "DATA_UNAVAILABLE" else 2
 
 
+
+def run_checkout_ready(cookie_path, product_id, cart_path, address_path):
+    database = DATA_DIR / "products.sqlite3"
+    product = get_product(database, product_id)
+    if product is None:
+        print("CHECKOUT READINESS FAILED")
+        print("reason               : Catalog product {} was not found.".format(product_id))
+        return 2
+
+    history = get_product_history(database, product_id, limit=1)
+    latest = history[0] if history else None
+    cookie_report = inspect_cookie_file(cookie_path)
+    account_report = check_account_cookie(cookie_path)
+    cart, cart_status = load_json_profile(cart_path)
+    address, address_status = load_json_profile(address_path)
+    report = build_readiness(product, latest, cookie_report, account_report, cart, address)
+
+    print("CHECKOUT READINESS #{}".format(product_id))
+    print("Product              : {}".format(product.get("product_name")))
+    print("Marketplace ID       : {}".format(product.get("marketplace_product_id") or "UNKNOWN"))
+    print("Latest PDP snapshot  : {}".format((latest or {}).get("captured_at") or "NOT_AVAILABLE"))
+    print("Cart profile file    : {}".format(cart_status))
+    print("Address profile file : {}".format(address_status))
+    print("Account API status   : {}".format(account_report.get("status") or "UNKNOWN"))
+    print("Authentication       : {}".format(account_report.get("authentication") or "UNVERIFIED"))
+    print("")
+    for name, item in report["checks"].items():
+        print("{:<22}: {} — {}".format(name.replace("_", " ").title(),
+                                         item["status"], item["reason"]))
+    print("")
+    print("Overall              : {}".format(report["status"]))
+    print("Purchase action      : NOT EXECUTED")
+    print("Note                 : {}".format(report["note"]))
+    return 0 if report["status"] == "READY" else 2
+
+
 def menu():
     while True:
         print("\n" + "=" * 42)
@@ -524,6 +561,11 @@ def main():
     stock_check = sub.add_parser("stock-check", help="Refresh PDP and compare product and variant stock with prior snapshot")
     stock_check.add_argument("product_id", type=int)
     stock_check.add_argument("--file", required=True, help="Local Tokopedia cookie file")
+    checkout_ready = sub.add_parser("checkout-ready", help="Assess local checkout preparation; does not place an order")
+    checkout_ready.add_argument("product_id", type=int)
+    checkout_ready.add_argument("--file", required=True, help="Local Tokopedia cookie file")
+    checkout_ready.add_argument("--cart-file", required=True, help="Path to the local cart_details.json profile")
+    checkout_ready.add_argument("--address-file", required=True, help="Path to the local AddressProfile.json profile")
     product_priority = sub.add_parser("product-priority", help="Rank catalog products using explainable PDP signals")
     product_priority.add_argument("--limit", type=int, default=20, help="Maximum ranked products (default: 20)")
     product_variants = sub.add_parser("product-variants", help="Inspect saved PDP variant groups, options, and child products")
@@ -573,6 +615,8 @@ def main():
         return run_price_check(args.file, args.product_id)
     elif args.command == "stock-check":
         return run_stock_check(args.file, args.product_id)
+    elif args.command == "checkout-ready":
+        return run_checkout_ready(args.file, args.product_id, args.cart_file, args.address_file)
     elif args.command == "product-priority":
         return run_product_priority(max(0, args.limit))
     elif args.command == "product-variants":
