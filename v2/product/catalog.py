@@ -9,6 +9,86 @@ from urllib.parse import urlunparse
 from product.url_parser import parse_product_url
 
 
+
+PDP_COLUMNS = {
+    "marketplace_product_id": "TEXT",
+    "shop_name": "TEXT",
+    "category": "TEXT",
+    "currency": "TEXT",
+    "stock_value": "TEXT",
+    "rating": "REAL",
+    "review_count": "INTEGER",
+    "sold_label": "TEXT",
+    "data_status": "TEXT",
+    "verified_at": "TEXT",
+    "pdp_snapshot_json": "TEXT",
+}
+
+
+def _ensure_schema(connection):
+    connection.execute("""
+        CREATE TABLE IF NOT EXISTS products (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            product_url TEXT NOT NULL UNIQUE,
+            shop_slug TEXT NOT NULL,
+            product_slug TEXT NOT NULL,
+            product_name TEXT NOT NULL,
+            price INTEGER NOT NULL,
+            variants_json TEXT NOT NULL,
+            availability TEXT NOT NULL,
+            source TEXT NOT NULL,
+            created_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL
+        )
+    """)
+    existing = {row[1] for row in connection.execute("PRAGMA table_info(products)").fetchall()}
+    for column, definition in PDP_COLUMNS.items():
+        if column not in existing:
+            connection.execute("ALTER TABLE products ADD COLUMN {} {}".format(column, definition))
+
+
+def apply_product_snapshot(database_path, product_id, metadata):
+    """Persist a read-only PDP snapshot without inventing missing values."""
+    current = get_product(database_path, product_id)
+    if current is None:
+        raise KeyError("Produk dengan ID {} tidak ditemukan.".format(product_id))
+    if not isinstance(metadata, dict) or not metadata.get("product_id"):
+        raise ValueError("Metadata PDP tidak memiliki product_id.")
+    price = metadata.get("price")
+    if isinstance(price, bool) or not isinstance(price, (int, float)) or price <= 0:
+        price = current["price"]
+    else:
+        price = int(price)
+    name = metadata.get("product_name") or current["product_name"]
+    availability = {
+        "IN_STOCK": "in_stock",
+        "OUT_OF_STOCK": "out_of_stock",
+    }.get(metadata.get("availability"), "unknown")
+    snapshot = json.dumps(metadata, ensure_ascii=False, separators=(",", ":"))
+    now = datetime.now(timezone.utc).isoformat()
+    with closing(sqlite3.connect(str(database_path))) as connection:
+        with connection:
+            _ensure_schema(connection)
+            connection.execute("""
+                UPDATE products SET
+                    product_name=?, price=?, availability=?,
+                    source='TOKOPEDIA_PDP_READ_ONLY', marketplace_product_id=?,
+                    shop_name=?, category=?, currency=?, stock_value=?, rating=?,
+                    review_count=?, sold_label=?, data_status=?, verified_at=?,
+                    pdp_snapshot_json=?, updated_at=?
+                WHERE id=?
+            """, (
+                name, price, availability, str(metadata.get("product_id")),
+                metadata.get("shop_name"), metadata.get("category"),
+                metadata.get("currency"),
+                None if metadata.get("stock") is None else str(metadata.get("stock")),
+                metadata.get("rating"), metadata.get("review_count"),
+                metadata.get("sold_label"), metadata.get("data_status"),
+                metadata.get("verified_at"), snapshot, now, product_id
+            ))
+    return get_product(database_path, product_id)
+
+
 def save_product(database_path, url, name, price, variants=None, availability="unknown"):
     parsed = parse_product_url(url)
     if not parsed["valid"]:
@@ -73,6 +153,7 @@ def save_product(database_path, url, name, price, variants=None, availability="u
                 price, json.dumps(clean_variants, ensure_ascii=False), availability,
                 now, now
             ))
+            _ensure_schema(connection)
             row = connection.execute(
                 "SELECT id FROM products WHERE product_url = ?", (canonical_url,)
             ).fetchone()
@@ -114,6 +195,7 @@ def list_products(database_path):
     if not path.exists():
         return []
     with closing(sqlite3.connect(str(path))) as connection:
+        _ensure_schema(connection)
         connection.row_factory = sqlite3.Row
         rows = connection.execute(
             "SELECT * FROM products ORDER BY id ASC"
@@ -126,6 +208,7 @@ def get_product(database_path, product_id):
     if not path.exists():
         return None
     with closing(sqlite3.connect(str(path))) as connection:
+        _ensure_schema(connection)
         connection.row_factory = sqlite3.Row
         row = connection.execute(
             "SELECT * FROM products WHERE id = ?", (product_id,)
@@ -171,6 +254,7 @@ def update_product(database_path, product_id, url=None, name=None, price=None,
     try:
         with closing(sqlite3.connect(str(database_path))) as connection:
             with connection:
+                _ensure_schema(connection)
                 connection.execute("""
                     UPDATE products SET
                         product_url=?, shop_slug=?, product_slug=?, product_name=?,
