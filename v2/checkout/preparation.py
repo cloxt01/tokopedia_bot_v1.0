@@ -64,17 +64,23 @@ def validate_cart(cart, product):
 def validate_address(address):
     if not isinstance(address, dict):
         return {"status": "UNKNOWN", "reason": "Address profile is not available."}
-    required = ("address_id", "district_id", "city_id", "postal_code", "latitude", "longitude")
+    # Marketplace checkout snapshots may not expose city_id or coordinates.
+    # Match the final-review contract: selected address identity + district + postal code.
+    required = ("address_id", "district_id", "postal_code")
     missing = [key for key in required if address.get(key) in (None, "")]
     if missing:
         return {"status": "NOT_READY", "reason": "Missing required address fields: " + ", ".join(missing)}
-    try:
-        latitude, longitude = float(address["latitude"]), float(address["longitude"])
-    except (TypeError, ValueError):
-        return {"status": "NOT_READY", "reason": "Address coordinates are invalid."}
-    if not (-90 <= latitude <= 90 and -180 <= longitude <= 180):
-        return {"status": "NOT_READY", "reason": "Address coordinates are outside valid ranges."}
-    return {"status": "READY", "reason": "Saved address profile is structurally complete."}
+    latitude, longitude = address.get("latitude"), address.get("longitude")
+    if (latitude in (None, "")) != (longitude in (None, "")):
+        return {"status": "NOT_READY", "reason": "Address coordinates must include both latitude and longitude."}
+    if latitude not in (None, ""):
+        try:
+            latitude, longitude = float(latitude), float(longitude)
+        except (TypeError, ValueError):
+            return {"status": "NOT_READY", "reason": "Address coordinates are invalid."}
+        if not (-90 <= latitude <= 90 and -180 <= longitude <= 180):
+            return {"status": "NOT_READY", "reason": "Address coordinates are outside valid ranges."}
+    return {"status": "READY", "reason": "Selected checkout address has the required identity, district, and postal code."}
 
 
 def build_readiness(product, latest_snapshot, cookie_report, account_report, cart, address):
