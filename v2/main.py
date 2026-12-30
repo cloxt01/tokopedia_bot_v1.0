@@ -1088,8 +1088,10 @@ def run_transaction_prepare(summary_path, ledger_path=None):
     print("Idempotency key      : {}".format(record["idempotency_key"]))
     print("Existing record      : {}".format("NO" if record["created"] else "YES"))
     print("Product ID           : {}".format(record["product_id"]))
+    print("Variant product ID   : {}".format(record.get("variant_product_id") or "NONE"))
     print("Cart ID              : {}".format(record["cart_id"]))
     print("Quantity             : {}".format(record["quantity"]))
+    print("Shipping selection   : {}".format(record["shipping_id"]))
     print("Payment gateway      : {}".format(record["gateway_code"]))
     print("Total                : {} {}".format(record["currency"], record["total"]))
     print("Status               : {}".format(record["status"]))
@@ -1110,6 +1112,10 @@ def run_transaction_authorize(execution_id, ledger_path=None):
     print("TRANSACTION AUTHORIZATION")
     print("Execution ID         : {}".format(record["execution_id"]))
     print("Product ID           : {}".format(record["product_id"]))
+    print("Variant product ID   : {}".format(record.get("variant_product_id") or "NONE"))
+    print("Cart ID              : {}".format(record["cart_id"]))
+    print("Quantity             : {}".format(record["quantity"]))
+    print("Shipping selection   : {}".format(record["shipping_id"]))
     print("Total                : {} {}".format(record["currency"], record["total"]))
     print("Payment gateway      : {}".format(record["gateway_code"]))
     print("Current status       : {}".format(record["status"]))
@@ -1234,7 +1240,7 @@ def run_transaction_status(execution_id, ledger_path=None):
         return 2
     for key in (
         "execution_id", "status", "product_id", "variant_product_id", "cart_id",
-        "quantity", "gateway_code", "total", "currency",
+        "quantity", "gateway_code", "shipping_id", "total", "currency",
         "marketplace_transaction_id", "order_id", "payment_status",
         "created_at", "updated_at",
     ):
