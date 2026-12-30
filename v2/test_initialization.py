@@ -7,6 +7,8 @@ from core.environment import check_environment
 from session.cookie_manager import inspect_cookie_file
 from session.session_checker import inspect_session
 from product.url_parser import parse_product_url
+from product.catalog import save_product
+
 
 class InitializationTests(unittest.TestCase):
     def test_environment(self):
@@ -41,6 +43,33 @@ class InitializationTests(unittest.TestCase):
 
     def test_reject_other_host(self):
         self.assertFalse(parse_product_url("https://example.com/shop/product")["valid"])
+
+    def test_save_manual_product(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            db = Path(tmp) / "data" / "products.sqlite3"
+            result = save_product(
+                db,
+                "https://www.tokopedia.com/toko/produk",
+                "Produk Uji",
+                125000,
+                variants=["Hitam", "Biru", "Hitam"],
+                availability="unknown",
+            )
+            self.assertEqual(result["status"], "SAVED")
+            self.assertEqual(result["variants"], ["Hitam", "Biru"])
+            self.assertEqual(result["source"], "MANUAL")
+            self.assertTrue(db.exists())
+
+    def test_invalid_manual_product_rejected(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            with self.assertRaises(ValueError):
+                save_product(
+                    Path(tmp) / "products.sqlite3",
+                    "https://example.com/toko/produk",
+                    "Produk Uji",
+                    1000,
+                )
+
 
 if __name__ == "__main__":
     unittest.main()
