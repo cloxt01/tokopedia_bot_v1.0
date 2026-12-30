@@ -618,7 +618,7 @@ def _checkout_address_for_product(database, product_id, address_path=None):
     return None, "NOT_AVAILABLE"
 
 
-def run_checkout_cost_audit(cookie_path, product_id, address_path=None):
+def run_checkout_cost_audit(cookie_path, product_id, address_path=None, select=None):
     """Fetch checkout costs read-only, preferring the address captured in checkout."""
     database = DATA_DIR / "products.sqlite3"
     product = get_product(database, product_id)
@@ -644,6 +644,27 @@ def run_checkout_cost_audit(cookie_path, product_id, address_path=None):
         return 2
     try:
         checkout = fetch_cart_info(cookie_path, address, product.get("marketplace_product_id"))
+        selected_gateway = ""
+        if select:
+            requested = str(select).strip().upper()
+            method = next((item for item in checkout.get("payment_methods") or []
+                           if str(item.get("code") or "").upper() == requested), None)
+            if method is None:
+                raise CheckoutPageError("Gateway {} tidak tersedia pada checkout saat ini.".format(requested))
+            if method.get("is_disabled"):
+                raise CheckoutPageError("Gateway {} sedang dinonaktifkan.".format(requested))
+            checkout = fetch_cart_info(
+                cookie_path, address, product.get("marketplace_product_id"),
+                selected_payment_method=method,
+                checkout_request_context=checkout.get("checkout_request_context"),
+            )
+            selected_gateway = str(checkout.get("selected_payment_gateway") or "").upper()
+            if selected_gateway != requested:
+                raise CheckoutPageError(
+                    "Pemilihan gateway belum terverifikasi; requested={} returned={}.".format(
+                        requested, selected_gateway or "NOT_CONFIRMED"
+                    )
+                )
         update_cart_checkout_snapshot(database, product["id"], checkout)
         saved = save_checkout_cost_snapshot(database, product["id"], checkout)
     except (CheckoutPageError, OSError, ValueError) as exc:
@@ -658,6 +679,8 @@ def run_checkout_cost_audit(cookie_path, product_id, address_path=None):
     print("Cart ID              : {}".format(checkout.get("cart_id") or "NOT_RETURNED"))
     print("Address source       : {}".format(address_source))
     print("Address label        : {}".format(address.get("address_name") or "SAVED CHECKOUT ADDRESS"))
+    if select:
+        print("Payment selected     : {} (VERIFIED)".format(selected_gateway))
     print("Snapshot ID          : {}".format(saved["id"]))
     print("Product subtotal     : {}".format(result["components"]["product_subtotal"]["amount"]))
     print("Shipping selected    : {}".format(result["components"]["shipping_selected"]["amount"]))
@@ -674,7 +697,7 @@ def run_checkout_cost_audit(cookie_path, product_id, address_path=None):
     return 0
 
 
-def run_payment_methods(cookie_path, product_id, address_path=None):
+def run_payment_methods(cookie_path, product_id, address_path=None, select=None):
     """Refresh checkout and list available payment gateways without selecting one."""
     database = DATA_DIR / "products.sqlite3"
     product = get_product(database, product_id)
@@ -700,6 +723,27 @@ def run_payment_methods(cookie_path, product_id, address_path=None):
         return 2
     try:
         checkout = fetch_cart_info(cookie_path, address, product.get("marketplace_product_id"))
+        selected_gateway = ""
+        if select:
+            requested = str(select).strip().upper()
+            method = next((item for item in checkout.get("payment_methods") or []
+                           if str(item.get("code") or "").upper() == requested), None)
+            if method is None:
+                raise CheckoutPageError("Gateway {} tidak tersedia pada checkout saat ini.".format(requested))
+            if method.get("is_disabled"):
+                raise CheckoutPageError("Gateway {} sedang dinonaktifkan.".format(requested))
+            checkout = fetch_cart_info(
+                cookie_path, address, product.get("marketplace_product_id"),
+                selected_payment_method=method,
+                checkout_request_context=checkout.get("checkout_request_context"),
+            )
+            selected_gateway = str(checkout.get("selected_payment_gateway") or "").upper()
+            if selected_gateway != requested:
+                raise CheckoutPageError(
+                    "Pemilihan gateway belum terverifikasi; requested={} returned={}.".format(
+                        requested, selected_gateway or "NOT_CONFIRMED"
+                    )
+                )
         update_cart_checkout_snapshot(database, product["id"], checkout)
     except (CheckoutPageError, OSError, ValueError) as exc:
         print("PAYMENT METHODS FAILED")
@@ -729,7 +773,10 @@ def run_payment_methods(cookie_path, product_id, address_path=None):
                 plan.get("title") or plan.get("term"),
                 "DISABLED" if plan.get("is_disabled") else "AVAILABLE"
             ))
-    print("Selection            : NOT CHANGED (read-only discovery)")
+    if select:
+        print("Selection            : {} (VERIFIED)".format(selected_gateway))
+    else:
+        print("Selection            : NOT CHANGED (read-only discovery)")
     print("Order / payment      : NOT EXECUTED")
     return 0
 
@@ -834,10 +881,12 @@ def main():
     cost_audit.add_argument("product_id", type=int)
     cost_audit.add_argument("--file", required=True, help="Local Tokopedia cookie file")
     cost_audit.add_argument("--address-file", help="Optional fallback AddressProfile.json; checkout-captured address is preferred")
+    cost_audit.add_argument("--select", help="Select a currently available payment gateway, e.g. BRIVA; does not place an order")
     payment_methods = sub.add_parser("payment-methods", help="List live checkout payment gateways and fees without selecting or paying")
     payment_methods.add_argument("product_id", type=int)
     payment_methods.add_argument("--file", required=True, help="Local Tokopedia cookie file")
     payment_methods.add_argument("--address-file", help="Optional fallback AddressProfile.json")
+    payment_methods.add_argument("--select", help="Select a currently available payment gateway, e.g. BRIVA; does not place an order")
     product_priority = sub.add_parser("product-priority", help="Rank catalog products using explainable PDP signals")
     product_priority.add_argument("--limit", type=int, default=20, help="Maximum ranked products (default: 20)")
     product_variants = sub.add_parser("product-variants", help="Inspect saved PDP variant groups, options, and child products")
@@ -895,9 +944,9 @@ def main():
     elif args.command == "cart-sync":
         return run_cart_sync(args.file, args.product_id, args.address_file)
     elif args.command == "checkout-cost-audit":
-        return run_checkout_cost_audit(args.file, args.product_id, args.address_file)
+        return run_checkout_cost_audit(args.file, args.product_id, args.address_file, args.select)
     elif args.command == "payment-methods":
-        return run_payment_methods(args.file, args.product_id, args.address_file)
+        return run_payment_methods(args.file, args.product_id, args.address_file, args.select)
     elif args.command == "product-priority":
         return run_product_priority(max(0, args.limit))
     elif args.command == "product-variants":
