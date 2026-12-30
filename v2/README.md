@@ -107,3 +107,20 @@ Possible statuses:
 - `DATA_UNAVAILABLE`: PDP did not return a valid numeric price.
 
 The checker verifies the returned marketplace product ID against the catalog ID when one is already known. Failed requests and product-ID mismatches do not update the catalog. It uses the PDP product price only; it does not reuse V1 cart `total_product_price`, shipping, address, payment, or checkout fields. A successful check is a read-only observation, not a checkout quote.
+
+
+### Stock Checker V2 (CLI)
+
+Refresh the registered product through the read-only PDP query, save the snapshot, and compare product and variant stock against the previous capture:
+
+    python v2/main.py stock-check 1 --file "C:/path/to/cookie.txt"
+
+Possible outcomes:
+- `BASELINE_SAVED`: first usable stock observation.
+- `STOCK_UP` / `STOCK_DOWN`: numeric stock quantity increased or decreased.
+- `OUT_OF_STOCK`: a previously available product or variant is now reported at zero / not buyable.
+- `BACK_IN_STOCK`: a previously unavailable product or variant is reported available again.
+- `NO_CHANGE`: no stock movement was detected.
+- `DATA_UNAVAILABLE`: PDP did not return usable stock information.
+
+Variant comparisons use the child product ID when available. Unknown or missing stock is not treated as zero and does not create a stock movement. The command verifies marketplace product identity before saving and makes no cart, checkout, or purchase request. Stock is a timestamped PDP observation, not a guarantee of checkout availability.
