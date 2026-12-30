@@ -104,7 +104,7 @@ def _address_variables(address):
 
 
 def add_product_to_cart(database_path, product, cookie_file, address, quantity=1,
-                        variant_product_id=None, timeout=20):
+                        variant_product_id=None, account_id=None, timeout=20):
     """Add one selected catalog product/verified variant to the user's marketplace cart."""
     if not isinstance(product, dict) or not product.get("product_url"):
         raise AddToCartError("Produk katalog tidak memiliki URL yang valid.")
@@ -188,7 +188,7 @@ def add_product_to_cart(database_path, product, cookie_file, address, quantity=1
                      and c.get("cart_id") and c.get("shop_id") and c.get("warehouse_id")), None)
     if matching is None:
         raise AddToCartError("Response tidak memuat cart_id dan identitas cart yang lengkap.")
-    saved = save_cart(database_path, product["id"], None, matching)
+    saved = save_cart(database_path, product["id"], account_id, matching)
     return {
         "status": "ADDED", "cart": matching, "record_id": saved["id"],
         "created_at": saved["created_at"], "cookie_entries": cookie_count,
