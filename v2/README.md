@@ -159,9 +159,11 @@ Never commit the browser profile or local capture output.
 **Important:** the observed `checkout` mutation can create a payment transaction
 and return a `transaction_id`/payment redirect. It is not a harmless header
 probe. The capture command never clicks the page button itself; the user must
-operate the browser. A `transaction_id` is not treated as an order ID and is
-not proof that an order has been recorded. Stop before payment; OTP, PIN, and
-security confirmation remain manual.
+operate the browser. It observes both the current `update_cart_v2`/`checkout`
+operations and the legacy `update_cart_occ_multi`/`one_click_checkout` pair.
+A `transaction_id` is not treated as an order ID and is not proof that an order
+has been recorded. Stop before payment; OTP, PIN, and security confirmation
+remain manual.
 
 ### Live auto-order review and transaction authorization
 
@@ -185,17 +187,30 @@ interactively:
 
 ```powershell
 python v2/main.py transaction-authorize EXECUTION_UUID
+python v2/main.py occ-capture --execution-id EXECUTION_UUID
 python v2/main.py transaction-status EXECUTION_UUID
 ```
 
-Authorization only changes the local ledger state. It does **not** place an
-order. The current release deliberately has no automatic replay of captured
-GraphQL mutations and no automatic payment action. Order submission remains
-disabled until a verified, current order-placement action and independent
-order-status lookup are implemented. Do not treat a checkout payment
-`transaction_id` as an order ID. If a future submission times out, it must
-remain unknown until marketplace order history is reconciled; never retry it
-blindly.
+Authorization is a transaction-specific approval. Run `occ-capture --execution-id`
+after authorization; the tool opens the persistent browser and waits for you
+to click the final checkout control yourself. When it observes the checkout
+mutation, the ledger changes to `SUBMISSION_UNKNOWN` before the response is
+processed. The tool stops after the response; do not complete payment.
+
+After independently locating the order in Tokopedia order history, record its
+actual order ID (not the checkout transaction ID):
+
+```powershell
+python v2/main.py transaction-confirm-order EXECUTION_UUID --order-id "ORDER_ID" --transaction-id "PAYMENT_TRANSACTION_ID"
+```
+
+The command requires typing a transaction-specific confirmation phrase.
+Successful verification changes the ledger to `ORDER_CONFIRMED` and
+`MANUAL_PAYMENT_REQUIRED`. The user completes payment manually in Tokopedia.
+The current release deliberately does not replay GraphQL mutations, automate
+the final page click, or perform payment. If the checkout request times out or
+the response is missing, the record remains `SUBMISSION_UNKNOWN`; verify
+Tokopedia order history before taking any further action. Never retry blindly.
 
 Offline tests:
 
