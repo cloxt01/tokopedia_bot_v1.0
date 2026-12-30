@@ -73,3 +73,52 @@ Tokopedia checkout UI only after the current order-placement control and the
 post-submit order-verification signal have been confirmed. Do not infer that a
 checkout transaction ID is an order ID. A timeout or lost response remains
 `SUBMISSION_UNKNOWN` until the marketplace is checked.
+
+
+## Current OCC browser handoff
+
+Install Playwright locally:
+
+```powershell
+pip install -r v2/requirements.txt
+playwright install chromium
+```
+
+After the live `auto-order-plan` has prepared a record and the exact
+transaction has been authorized:
+
+```powershell
+python v2/main.py occ-capture --execution-id EXECUTION_UUID
+```
+
+The command uses a persistent local browser profile, opens the Tokopedia
+checkout page, and waits for the user to click the checkout action. It observes
+the current `update_cart_v2`/`checkout` operations and legacy
+`update_cart_occ_multi`/`one_click_checkout` operations. On observing the
+final checkout mutation, it moves the authorized execution to
+`SUBMISSION_UNKNOWN`, captures a sanitized response, and stops. No cookies or
+authentication header values are exported. The user must stop before payment.
+
+After independently verifying the actual order ID in Tokopedia order history:
+
+```powershell
+python v2/main.py transaction-confirm-order EXECUTION_UUID --order-id "ORDER_ID" --transaction-id "PAYMENT_TRANSACTION_ID"
+```
+
+This command requires a typed phrase matching that execution and order ID.
+Only then is the record marked `ORDER_CONFIRMED` with
+`MANUAL_PAYMENT_REQUIRED`.
+
+The checkout response's `transaction_id` is a payment/checkout transaction
+identifier, not an independently verified order ID. A response with
+`success=1` alone is not enough to mark an order confirmed.
+
+## Deliberate execution boundary
+
+The legacy root `main.py` OCC implementation contains a ten-concurrent-request
+loop around `one_click_checkout` and a separate payment redirect POST. Those
+behaviors are not copied into V2. The current V2 flow uses one user-operated
+browser checkout action, no mutation replay, no parallel submission, no blind
+retry, and no automated payment. The final click remains user-operated because
+the currently observed checkout mutation/response has not yet been proven to
+be the independent order-placement and order-verification contract.
