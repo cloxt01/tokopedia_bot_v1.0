@@ -120,6 +120,23 @@ class TransactionExecutor:
         address_hash = _canonical_hash({"address_id": identity["address_id"]})
         with closing(self._connect()) as connection:
             with connection:
+                existing = connection.execute(
+                    "SELECT * FROM transaction_executions WHERE idempotency_key=?",
+                    (fingerprint,),
+                ).fetchone()
+                if existing is None:
+                    active = connection.execute("""
+                        SELECT execution_id, status FROM transaction_executions
+                        WHERE cart_id=? AND status IN (
+                            'PREPARED','AUTHORIZED','SUBMISSION_UNKNOWN','ORDER_CONFIRMED'
+                        )
+                        ORDER BY created_at DESC LIMIT 1
+                    """, (identity["cart_id"],)).fetchone()
+                    if active is not None:
+                        raise ExecutionError(
+                            "Cart already has an active execution {} ({}). Reconcile or close it before preparing changed checkout data."
+                            .format(active["execution_id"], active["status"])
+                        )
                 connection.execute("""
                     INSERT OR IGNORE INTO transaction_executions (
                         execution_id, idempotency_key, request_fingerprint, status,
@@ -160,12 +177,14 @@ class TransactionExecutor:
                 if not isinstance(confirmation_phrase, str) or confirmation_phrase != expected:
                     raise ExecutionError("Transaction-specific authorization phrase does not match.")
                 now = _now()
-                connection.execute("""
+                cursor = connection.execute("""
                     UPDATE transaction_executions
                     SET status='AUTHORIZED', authorization_phrase_hash=?,
                         authorized_at=?, updated_at=?
                     WHERE execution_id=? AND status='PREPARED'
                 """, (_canonical_hash(confirmation_phrase), now, now, str(execution_id)))
+                if cursor.rowcount != 1:
+                    raise ExecutionError("Execution authorization was already consumed.")
                 updated = connection.execute(
                     "SELECT * FROM transaction_executions WHERE execution_id=?",
                     (str(execution_id),),
