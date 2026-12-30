@@ -112,6 +112,24 @@ class CheckoutCostAuditTests(unittest.TestCase):
         self.assertEqual(result["components"]["voucher_discount_applied"]["amount"], 0)
         self.assertEqual(result["estimated_total"]["amount"], 90000)
 
+    def test_no_voucher_checkout_90400(self):
+        result = calculate_checkout_cost({
+            "unit_price": 69800, "original_unit_price": 69800, "quantity": 1,
+            "shipping_options_selected": [{
+                "normal_price": 15500, "sale_price": 15500,
+                "insurance": {"is_selected": True, "price": 600},
+            }],
+            "purchase_protection": {"is_selected": True, "protection_price": 4500},
+            "price_components": [{"label": "Biaya Layanan", "final_price": 0}],
+            "selected_payment_gateway": {"code": "BCAVA", "fee": 0, "fee_details": []},
+            "promo_observations": {"total_discount_amount": 0, "total_shipping_discount": 0},
+            "observed_grand_total": 90400,
+        })
+        self.assertEqual(result["estimate_status"], "COMPLETE")
+        self.assertEqual(result["components"]["voucher_discount_applied"]["amount"], 0)
+        self.assertEqual(result["estimated_total"]["amount"], 90400)
+        self.assertEqual(result["components"]["observed_grand_total"]["amount"], 90400)
+
     def test_cost_snapshots_are_append_only_and_readable(self):
         with tempfile.TemporaryDirectory() as directory:
             database = Path(directory) / "products.sqlite3"
