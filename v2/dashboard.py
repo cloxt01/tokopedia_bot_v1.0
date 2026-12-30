@@ -68,7 +68,8 @@ label{display:block;margin:10px 0}input,button{font:inherit;padding:8px}td,th{pa
 <label>Anggaran (Rp) <input name="budget" type="number" min="0" required></label>
 <label>Saldo (Rp) <input name="balance" type="number" min="0" required></label>
 <label>Prioritas (1 tertinggi) <input name="priority" type="number" min="1" max="5" value="1" required></label>
-<label>Jadwal (WIB) <input name="schedule" type="datetime-local" step="1" required></label>
+<label>📅 Tanggal <input name="schedule_date" type="date" required></label>
+<label>🕒 Jam (WIB) <input name="schedule_time" type="time" value="00:00" required></label>
 <label><input type="checkbox" name="address_ready"> Alamat siap</label>
 <label><input type="checkbox" name="payment_ready"> Pembayaran siap</label>
 <button>Simpan rencana</button></form>
@@ -98,7 +99,8 @@ class Handler(BaseHTTPRequestHandler):
                     value = escape(str(p.get(key, "")), quote=True)
                     if key == "schedule":
                         value = escape(schedule_input(p.get(key, "")), quote=True)
-                        fields.append(f'<label>Jadwal (WIB) <input type="datetime-local" step="1" name="schedule" value="{value}" required></label><br>')
+                        fields.append(f'<label>Tanggal <input type="date" name="schedule_date" value="{value[:10]}" required></label><br>')
+                        fields.append(f'<label>Jam (WIB) <input type="time" name="schedule_time" value="{value[11:16]}" required></label><br>')
                     else:
                         fields.append(f'<label>{key} <input name="{key}" value="{value}" required></label><br>')
                 for key in ("address_ready", "payment_ready"):
@@ -140,7 +142,8 @@ class Handler(BaseHTTPRequestHandler):
                 self.send_header("Location", "/")
                 self.end_headers()
                 return
-            p = {k: data[k][0] for k in ("product", "variant", "schedule")}
+            p = {k: data[k][0] for k in ("product", "variant")}
+            p["schedule"] = data["schedule_date"][0] + "T" + data["schedule_time"][0]
             p["schedule"] = normalize_schedule(p["schedule"])
             for k in ("price", "budget", "balance", "priority"):
                 p[k] = int(data[k][0])
