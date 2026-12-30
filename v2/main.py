@@ -930,8 +930,8 @@ def run_payment_methods(cookie_path, product_id, address_path=None, select=None)
 
 
 
-def run_auto_order_plan(cookie_path, product_id, policy_path):
-    """Build a guarded autonomous order plan; never submits or pays."""
+def run_auto_order_plan(cookie_path, product_id, policy_path, address_path=None):
+    """Refresh PDP and checkout evidence, then prepare (but never submit) an order."""
     database = DATA_DIR / "products.sqlite3"
     product = get_product(database, product_id)
     if product is None:
@@ -943,31 +943,129 @@ def run_auto_order_plan(cookie_path, product_id, policy_path):
         print("AUTO-ORDER PLAN BLOCKED")
         print("policy_file          : {}".format(policy_status))
         return 2
+
+    cookie_report = inspect_cookie_file(cookie_path)
+    if cookie_report.get("status") != "READY":
+        print("AUTO-ORDER PLAN BLOCKED")
+        print("cookie_file          : {}".format(cookie_report.get("status")))
+        return 2
+    account = check_account_cookie(cookie_path)
+    if account.get("authentication") != "VALID":
+        print("AUTO-ORDER PLAN BLOCKED")
+        print("authentication       : {}".format(account.get("authentication") or "UNVERIFIED"))
+        return 2
+
+    # Refresh the PDP first; reject a response for a different marketplace item.
+    pdp = probe_cookie_api(cookie_path, product["product_url"])
+    metadata = pdp.get("product_metadata")
+    expected_id = str(product.get("marketplace_product_id") or "")
+    actual_id = str(metadata.get("product_id") or "") if isinstance(metadata, dict) else ""
+    if pdp.get("status") != "API_OK" or not actual_id or (expected_id and actual_id != expected_id):
+        print("AUTO-ORDER PLAN BLOCKED")
+        print("PDP refresh           : FAILED_OR_IDENTITY_MISMATCH")
+        print("expected product      : {}".format(expected_id or "NOT_SET"))
+        print("returned product      : {}".format(actual_id or "NOT_RETURNED"))
+        return 2
+    try:
+        apply_product_snapshot(database, product_id, metadata)
+    except (ValueError, KeyError, OSError) as exc:
+        print("AUTO-ORDER PLAN BLOCKED")
+        print("PDP snapshot          : {}".format(str(exc)[:180]))
+        return 2
+    product = get_product(database, product_id)
     history = get_product_history(database, product_id, limit=1)
     latest = history[0] if history else None
-    cart = latest_cart(database, product_id)
-    cost = latest_checkout_cost_snapshot(database, product_id)
-    account = check_account_cookie(cookie_path)
+
+    address, address_source = _checkout_address_for_product(database, product_id, address_path)
+    if not isinstance(address, dict):
+        print("AUTO-ORDER PLAN BLOCKED")
+        print("checkout address      : NOT_AVAILABLE")
+        print("note                  : Run cart-sync/add-to-cart or pass --address-file.")
+        return 2
+
+    # Fetch live checkout again; do not rely on the previously saved cart/cost snapshot.
+    try:
+        checkout = fetch_cart_info(cookie_path, address, product.get("marketplace_product_id"))
+        update_cart_checkout_snapshot(database, product["id"], checkout)
+        saved_cost = save_checkout_cost_snapshot(database, product["id"], checkout)
+    except (CheckoutPageError, OSError, ValueError) as exc:
+        print("AUTO-ORDER PLAN BLOCKED")
+        print("checkout refresh      : {}".format(str(exc)[:220]))
+        print("Order submission      : NOT_EXECUTED")
+        print("Payment execution     : NOT_EXECUTED (MANUAL ONLY)")
+        return 2
+
+    cost = saved_cost
     report = evaluate_auto_order_plan(
-        product, latest, cart, cost, policy, account_report=account
+        product, latest, checkout, cost, policy, account_report=account
     )
     print("AUTONOMOUS ORDER PLAN #{}".format(product_id))
-    print("Product              : {}".format(product.get("product_name")))
-    print("Marketplace ID       : {}".format(product.get("marketplace_product_id") or "UNKNOWN"))
-    print("Cart ID              : {}".format((cart or {}).get("cart_id") or "NOT_AVAILABLE"))
-    print("Quantity             : {}".format(report.get("quantity") or "UNKNOWN"))
-    print("Observed total       : {}".format(report.get("observed_total") or "UNKNOWN"))
-    print("Currency             : {}".format(report.get("currency") or "IDR"))
+    print("Product               : {}".format(product.get("product_name")))
+    print("Marketplace ID        : {}".format(product.get("marketplace_product_id") or "UNKNOWN"))
+    print("Cart ID               : {}".format(checkout.get("cart_id") or "UNKNOWN"))
+    print("Variant product ID    : {}".format(checkout.get("product_id") or "UNKNOWN"))
+    print("Quantity              : {}".format(report.get("quantity") or "UNKNOWN"))
+    print("Address source        : {}".format(address_source))
+    print("Address label         : {}".format((checkout.get("checkout_address") or {}).get("address_name") or "SELECTED ADDRESS"))
+    print("Payment gateway       : {}".format(checkout.get("selected_payment_gateway") or "NOT_SELECTED"))
+    print("Observed total        : {}".format(report.get("observed_total") or "UNKNOWN"))
+    print("Currency              : {}".format(report.get("currency") or "IDR"))
+    print("Checkout snapshot     : {}".format(saved_cost.get("id") or "NOT_SAVED"))
     print("")
     for item in report["checks"]:
         print("  {:30} {}".format(item["name"], item["status"]))
         if item["status"] != "PASS":
             print("    {}".format(item["reason"]))
     print("")
-    print("AUTO-ORDER PLAN      : {}".format(report["status"]))
-    print("Order submission     : {}".format(report["order_submission"]))
-    print("Payment execution    : {}".format(report["payment_execution"]))
-    print("Note                 : {}".format(report["note"]))
+    print("AUTO-ORDER PLAN       : {}".format(report["status"]))
+    if report["status"] == "READY_FOR_TRANSACTION_AUTHORIZATION":
+        context = checkout.get("checkout_request_context") or {}
+        orders = context.get("orders") if isinstance(context, dict) else []
+        shipping_ids = sorted({
+            str(order.get("shipping", {}).get("tts_id"))
+            for order in (orders or [])
+            if isinstance(order, dict) and isinstance(order.get("shipping"), dict)
+            and order["shipping"].get("tts_id")
+        })
+        address_data = checkout.get("checkout_address") or {}
+        observed_total = report.get("observed_total")
+        gateway = str(checkout.get("selected_payment_gateway") or "").strip().upper()
+        if not address_data.get("address_id") or not shipping_ids or not gateway or not observed_total:
+            print("Execution preparation : BLOCKED — transaction identity incomplete")
+            return 2
+        summary = {
+            "product_id": str(product.get("marketplace_product_id")),
+            "variant_product_id": (
+                str(checkout.get("product_id"))
+                if str(checkout.get("product_id")) != str(product.get("marketplace_product_id"))
+                else None
+            ),
+            "cart_id": str(checkout.get("cart_id")),
+            "quantity": int(checkout.get("quantity")),
+            "gateway_code": gateway,
+            "address_id": str(address_data.get("address_id")),
+            "shipping_id": ",".join(shipping_ids),
+            "total": int(observed_total),
+            "currency": report.get("currency") or "IDR",
+        }
+        try:
+            ledger = TransactionExecutor(DATA_DIR / "transaction_executions.sqlite3")
+            execution = ledger.prepare(summary)
+        except (ExecutionError, TypeError, ValueError) as exc:
+            print("Execution preparation : BLOCKED")
+            print("reason                : {}".format(str(exc)[:220]))
+            return 2
+        print("Execution ID          : {}".format(execution["execution_id"]))
+        print("Idempotency key       : {}".format(execution["idempotency_key"]))
+        print("Existing execution    : {}".format("NO" if execution["created"] else "YES"))
+        print("Execution status      : {}".format(execution["status"]))
+        print("Authorization phrase  : {}".format(execution["confirmation_phrase"]))
+        print("Next                  : transaction-authorize {}".format(execution["execution_id"]))
+    else:
+        print("Execution preparation : NOT_CREATED")
+    print("Order submission      : NOT_EXECUTED")
+    print("Payment execution     : NOT_EXECUTED (MANUAL ONLY)")
+    print("Note                  : {}".format(report["note"]))
     return 0 if report["status"] == "READY_FOR_TRANSACTION_AUTHORIZATION" else 2
 
 
@@ -981,7 +1079,7 @@ def run_transaction_prepare(summary_path, ledger_path=None):
     ledger = TransactionExecutor(ledger_path or DATA_DIR / "transaction_executions.sqlite3")
     try:
         record = ledger.prepare(summary)
-    except (TypeError, ValueError) as exc:
+    except (ExecutionError, TypeError, ValueError) as exc:
         print("TRANSACTION PREPARE BLOCKED")
         print("reason               : {}".format(str(exc)))
         return 2
@@ -1196,6 +1294,7 @@ def main():
     auto_order_plan.add_argument("product_id", type=int)
     auto_order_plan.add_argument("--file", required=True, help="Local Tokopedia cookie file")
     auto_order_plan.add_argument("--policy-file", required=True, help="JSON policy with product/total caps, quantity cap, and evidence freshness")
+    auto_order_plan.add_argument("--address-file", help="Optional fallback AddressProfile.json; saved checkout address is preferred")
     transaction_prepare = sub.add_parser("transaction-prepare", help="Create an idempotent local transaction record from a reviewed JSON summary; does not submit")
     transaction_prepare.add_argument("--summary-file", required=True, help="Local sanitized final transaction summary JSON")
     transaction_prepare.add_argument("--ledger-file", help="Optional local SQLite execution ledger path")
@@ -1282,7 +1381,7 @@ def main():
     elif args.command == "payment-methods":
         return run_payment_methods(args.file, args.product_id, args.address_file, args.select)
     elif args.command == "auto-order-plan":
-        return run_auto_order_plan(args.file, args.product_id, args.policy_file)
+        return run_auto_order_plan(args.file, args.product_id, args.policy_file, args.address_file)
     elif args.command == "transaction-prepare":
         return run_transaction_prepare(args.summary_file, args.ledger_file)
     elif args.command == "transaction-authorize":
