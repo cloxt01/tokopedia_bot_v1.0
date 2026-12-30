@@ -131,7 +131,7 @@ def _promo_diagnostics(data):
     return {
         "user_selected_voucher": flag if isinstance(flag, bool) else None,
         "promotion_payment_code_present": bool(code),
-        "selected_voucher_count": len(selected) if isinstance(selected, list) else None,
+        "response_selected_voucher_count": len(selected) if isinstance(selected, list) else None,
         "total_discount_amount": promo.get("total_discount_amount") if type(promo.get("total_discount_amount")) in (int, float) else None,
         "total_shipping_discount": promo.get("total_shipping_discount") if type(promo.get("total_shipping_discount")) in (int, float) else None,
     }
@@ -248,18 +248,18 @@ def _extract_checkout_request_context(data, product):
                 "is_insurance": insurance.get("is_selected") is True,
             },
         })
-    promo = data.get("promo") if isinstance(data.get("promo"), dict) else {}
-    voucher_fields = ("__typename", "voucher_id", "voucher_type_id", "voucher_code", "voucher_metadata")
-    vouchers = []
-    for voucher in promo.get("selected_voucher_meta") or []:
-        if isinstance(voucher, dict):
-            vouchers.append({key: voucher.get(key) for key in voucher_fields if key in voucher})
+    # The checkout response's promo.selected_voucher_meta is an observation of
+    # applied/recommended benefits, not the promo array sent in the checkout
+    # request. The browser capture confirms that the no-manual-voucher request
+    # uses is_user_selected_voucher=true with selected_voucher_meta=[].
+    # Never copy response voucher_infos/selected_voucher_meta into a replay
+    # request: doing so turns automatic recommendations into explicit choices.
     return {
         "orders": orders,
         "promo": {
-            "is_user_selected_voucher": promo.get("is_user_selected_voucher"),
-            "attempted_promotion_payment_code": promo.get("attempted_promotion_payment_code") or "",
-            "selected_voucher_meta": vouchers,
+            "is_user_selected_voucher": True,
+            "attempted_promotion_payment_code": "",
+            "selected_voucher_meta": [],
         },
         "bonus": {"is_bonus": False},
     }
@@ -390,7 +390,7 @@ def fetch_cart_info(cookie_file, address, expected_product_id, timeout=20,
                 "selected_sub_gateway": [],
             },
             "promo": context.get("promo") or {
-                "is_user_selected_voucher": False,
+                "is_user_selected_voucher": True,
                 "attempted_promotion_payment_code": "",
                 "selected_voucher_meta": [],
             },
