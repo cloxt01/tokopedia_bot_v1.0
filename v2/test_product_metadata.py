@@ -21,7 +21,7 @@ class ProductMetadataTests(unittest.TestCase):
                         "option": [{"value": "Hitam", "stock": 5}]}],
                     "children": [{"productID": "124", "productName": "Mouse Gaming Hitam",
                         "optionName": "Hitam", "price": 150000}]}}]
-        }}]
+        }}}]
         result = extract_product_metadata(payload, "https://www.tokopedia.com/toko/mouse")
         self.assertEqual(result["product_name"], "Mouse Gaming")
         self.assertEqual(result["shop_name"], "Toko Contoh")
