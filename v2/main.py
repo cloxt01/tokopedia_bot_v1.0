@@ -1,45 +1,70 @@
-"""V2 CLI entry point. Local inspection only; no marketplace session requests."""
+"""V2 CLI entry point. Local-only; product facts are recorded manually."""
 import argparse
 from pathlib import Path
 from core.environment import check_environment
 from session.cookie_manager import inspect_cookie_file
 from session.session_checker import inspect_session
 from product.url_parser import parse_product_url
+from product.catalog import save_product
+
+DATA_DIR = Path(__file__).resolve().parent / "data"
+
 
 def show(report, title):
     print(title)
     for key, value in report.items():
         print("{:20} : {}".format(key, value))
 
+
 def run_init():
     report = check_environment(Path(__file__).resolve().parent)
     show(report, "SYSTEM INITIALIZATION")
     return 0 if all(value == "OK" for value in report.values()) else 1
+
 
 def run_cookie(path):
     report = inspect_cookie_file(path)
     show(report, "COOKIE CHECK")
     return 0 if report["status"] == "READY" else 1
 
+
 def run_session(path):
     report = inspect_session(inspect_cookie_file(path))
     show(report, "SESSION CHECK")
     return 0
+
 
 def run_product(url):
     report = parse_product_url(url)
     show(report, "PRODUCT URL CHECK")
     return 0 if report["valid"] else 2
 
+
+def run_product_init(url, name, price, variants, availability):
+    try:
+        report = save_product(
+            DATA_DIR / "products.sqlite3", url, name, price,
+            variants=variants, availability=availability
+        )
+    except (ValueError, OSError) as exc:
+        print("PRODUCT INITIALIZATION FAILED")
+        print("reason               : {}".format(exc))
+        return 2
+    show(report, "PRODUCT INITIALIZATION")
+    print("database             : {}".format(DATA_DIR / "products.sqlite3"))
+    return 0
+
+
 def menu():
     while True:
-        print("\n" + "=" * 42)
+        print("\\n" + "=" * 42)
         print(" TOKOPEDIA BOT V2 - INITIALIZATION CLI")
         print("=" * 42)
         print("[1] System initialization")
         print("[2] Cookie file check")
         print("[3] Session status (offline)")
         print("[4] Parse product URL")
+        print("[5] Save product details (manual)")
         print("[0] Exit")
         choice = input("Select menu: ").strip()
         if choice == "1":
@@ -50,10 +75,26 @@ def menu():
             run_session(input("Cookie file path: ").strip())
         elif choice == "4":
             run_product(input("Tokopedia product URL: ").strip())
+        elif choice == "5":
+            url = input("Tokopedia product URL: ").strip()
+            name = input("Product name (manual): ").strip()
+            try:
+                price = int(input("Price in IDR (digits only): ").strip())
+            except ValueError:
+                print("Harga harus berupa angka bulat.")
+                continue
+            variants = [item.strip() for item in input(
+                "Variants (separate with |, blank if none): "
+            ).split("|") if item.strip()]
+            availability = input(
+                "Availability [unknown/in_stock/out_of_stock] (default unknown): "
+            ).strip() or "unknown"
+            run_product_init(url, name, price, variants, availability)
         elif choice == "0":
             return
         else:
             print("Pilihan tidak valid.")
+
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
@@ -65,6 +106,17 @@ def main():
     session.add_argument("--file", default=None)
     product = sub.add_parser("product-url", help="Parse a product URL without making a request")
     product.add_argument("url")
+    product_init = sub.add_parser(
+        "product-init", help="Save manually verified product details to the local catalog"
+    )
+    product_init.add_argument("url")
+    product_init.add_argument("--name", required=True, help="Product name entered manually")
+    product_init.add_argument("--price", required=True, type=int, help="Price in IDR, integer only")
+    product_init.add_argument("--variant", action="append", default=[], help="Variant; repeat this option")
+    product_init.add_argument(
+        "--availability", choices=("unknown", "in_stock", "out_of_stock"),
+        default="unknown"
+    )
     args = parser.parse_args()
     if args.command is None:
         menu()
@@ -76,6 +128,11 @@ def main():
         return run_session(args.file)
     elif args.command == "product-url":
         return run_product(args.url)
+    elif args.command == "product-init":
+        return run_product_init(
+            args.url, args.name, args.price, args.variant, args.availability
+        )
+
 
 if __name__ == "__main__":
     raise SystemExit(main() or 0)
