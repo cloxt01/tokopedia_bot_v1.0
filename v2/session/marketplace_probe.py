@@ -53,7 +53,7 @@ def _cookie_header(path):
                 if not isinstance(item, dict):
                     continue
                 domain = str(item.get("domain", "")).lower()
-                if domain and "tokopedia.com" not in domain:
+                if domain and domain != "tokopedia.com" and not domain.endswith(".tokopedia.com"):
                     continue
                 if item.get("name") and item.get("value") is not None:
                     pairs.append((str(item["name"]), str(item["value"])))
@@ -72,7 +72,8 @@ def _cookie_header(path):
     # Preserve order while removing duplicate names.
     clean = {}
     for name, value in pairs:
-        if name and value:
+        if (name and value and not any(ord(ch) < 32 or ord(ch) == 127 for ch in name)
+                and not any(ord(ch) < 32 or ord(ch) == 127 for ch in value)):
             clean[name] = value
     if not clean:
         raise ValueError("Tidak ditemukan pasangan cookie yang dapat digunakan.")
