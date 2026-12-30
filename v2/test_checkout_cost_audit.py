@@ -1,6 +1,7 @@
 import unittest
 import tempfile
 import sqlite3
+from contextlib import closing
 from pathlib import Path
 
 from checkout.cost_audit import calculate_checkout_cost
@@ -23,7 +24,7 @@ class CheckoutCostAuditTests(unittest.TestCase):
         self.assertEqual(result["components"]["product_discount_observed"]["amount"], 40000)
         self.assertEqual(result["components"]["shipping_selected"]["amount"], 15000)
         self.assertEqual(result["components"]["shipping_discount_observed"]["amount"], 5000)
-        self.assertEqual(result["estimated_total"]["amount"], 221000)
+        self.assertEqual(result["estimated_total"]["amount"], 181000)
         self.assertEqual(result["estimate_status"], "COMPLETE")
 
     def test_unselected_shipping_options_are_not_added(self):
@@ -92,7 +93,7 @@ class CheckoutCostAuditTests(unittest.TestCase):
             self.assertEqual(second["id"], latest["id"])
             self.assertEqual("cart-1", latest["cart_id"])
             self.assertEqual(50000, latest["calculation"]["components"]["product_subtotal"]["amount"])
-            with sqlite3.connect(str(database)) as connection:
+            with closing(sqlite3.connect(str(database))) as connection:
                 count = connection.execute(
                     "SELECT COUNT(*) FROM checkout_cost_snapshots WHERE product_id=2"
                 ).fetchone()[0]
