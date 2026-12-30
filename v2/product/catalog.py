@@ -133,6 +133,7 @@ def save_product(database_path, url, name, price, variants=None, availability="u
                     updated_at TEXT NOT NULL
                 )
             """)
+            _ensure_schema(connection)
             now = datetime.now(timezone.utc).isoformat()
             connection.execute("""
                 INSERT INTO products (
@@ -147,13 +148,16 @@ def save_product(database_path, url, name, price, variants=None, availability="u
                     variants_json=excluded.variants_json,
                     availability=excluded.availability,
                     source='MANUAL',
+                    marketplace_product_id=NULL, shop_name=NULL, category=NULL,
+                    currency=NULL, stock_value=NULL, rating=NULL, review_count=NULL,
+                    sold_label=NULL, data_status='MANUALLY_RECORDED',
+                    verified_at=NULL, pdp_snapshot_json=NULL,
                     updated_at=excluded.updated_at
             """, (
                 canonical_url, parsed["shop_slug"], parsed["product_slug"], clean_name,
                 price, json.dumps(clean_variants, ensure_ascii=False), availability,
                 now, now
             ))
-            _ensure_schema(connection)
             row = connection.execute(
                 "SELECT id FROM products WHERE product_url = ?", (canonical_url,)
             ).fetchone()
@@ -259,7 +263,10 @@ def update_product(database_path, product_id, url=None, name=None, price=None,
                     UPDATE products SET
                         product_url=?, shop_slug=?, product_slug=?, product_name=?,
                         price=?, variants_json=?, availability=?, source='MANUAL',
-                        updated_at=?
+                        marketplace_product_id=NULL, shop_name=NULL, category=NULL,
+                        currency=NULL, stock_value=NULL, rating=NULL, review_count=NULL,
+                        sold_label=NULL, data_status='MANUALLY_RECORDED',
+                        verified_at=NULL, pdp_snapshot_json=NULL, updated_at=?
                     WHERE id=?
                 """, (
                     product_url, shop_slug, product_slug, clean_name, clean_price,
