@@ -79,3 +79,15 @@ After a successful `product-check`, inspect only the variant data returned by th
     python v2/main.py product-variants 1
 
 The report separates manually entered catalog variants from PDP-returned groups, options, child products, and stock fields. Missing fields remain `NOT_RETURNED`; this command makes no network request.
+
+
+### Variant-aware change detection
+
+Every successful `product-check` stores the normalized PDP payload in the append-only snapshot history, including any returned variant child products. `product-changes` compares the two newest snapshots at both product and variant level:
+
+- Variant presence (added or removed child product)
+- Variant price
+- Variant stock value
+- Variant `isBuyable` flag when returned by PDP
+
+Variant comparisons use the Tokopedia child product ID when available. Missing variant fields are not inferred. Stock and buyability are observations returned by PDP at capture time, not a guarantee of future sellable inventory. Older snapshots without variant metadata remain valid and simply do not contribute variant comparisons.
