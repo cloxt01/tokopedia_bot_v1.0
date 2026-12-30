@@ -53,18 +53,23 @@ def extract_product_metadata(payload, product_url=None):
         for component in components:
             if not isinstance(component, dict):
                 continue
-            block = component.get("data")
+            raw_block = component.get("data")
+            if isinstance(raw_block, dict):
+                blocks = [raw_block]
+            elif isinstance(raw_block, list):
+                blocks = [item for item in raw_block if isinstance(item, dict)]
+            else:
+                blocks = []
             result["component_diagnostics"].append({
                 "component": component.get("name"),
                 "type": component.get("type"),
-                "data_type": type(block).__name__,
-                "data_fields": sorted(str(key) for key in block.keys()) if isinstance(block, dict) else [],
-                "data_length": len(block) if isinstance(block, (list, tuple)) else None,
-                "data_item_types": sorted(set(type(item).__name__ for item in block))[:5] if isinstance(block, (list, tuple)) else [],
-                "data_item_fields": sorted({str(key) for item in block[:5] if isinstance(item, dict) for key in item.keys()}) if isinstance(block, list) else [],
+                "data_type": type(raw_block).__name__,
+                "data_fields": sorted({str(key) for item in blocks for key in item.keys()}),
+                "data_length": len(raw_block) if isinstance(raw_block, (list, tuple)) else None,
+                "data_item_types": sorted(set(type(item).__name__ for item in raw_block))[:5] if isinstance(raw_block, (list, tuple)) else [],
+                "data_item_fields": sorted({str(key) for item in blocks for key in item.keys()}),
             })
-            if not isinstance(block, dict):
-                continue
+            for block in blocks:
             # Tokopedia places the actual product title in ProductHighlight data.name.
             block_name = block.get("name")
             if isinstance(block_name, str) and block_name.strip() and not result["product_name"]:
