@@ -1,0 +1,168 @@
+"""Read-only Tokopedia PDP API probe using a user-supplied local cookie file.
+
+This verifies API reachability and whether a PDP query can be served. Public product
+data is not proof that the account cookie is authenticated.
+"""
+import json
+import urllib.error
+import urllib.request
+from pathlib import Path
+
+from product.url_parser import parse_product_url
+
+API_URL = "https://gql.tokopedia.com/graphql/PDPGetLayoutQuery"
+QUERY = """query PDPGetLayoutQuery($shopDomain: String, $productKey: String, $layoutID: String, $apiVersion: Float) {
+  pdpGetLayout(shopDomain: $shopDomain, productKey: $productKey, layoutID: $layoutID, apiVersion: $apiVersion) {
+    requestID
+    pdpSession
+    basicInfo { id }
+  }
+}"""
+
+
+def _cookie_header(path):
+    raw = Path(path).read_text(encoding="utf-8").strip()
+    if not raw:
+        raise ValueError("Cookie file kosong.")
+    try:
+        parsed = json.loads(raw)
+    except (ValueError, TypeError):
+        parsed = None
+
+    pairs = []
+    if isinstance(parsed, list):
+        for item in parsed:
+            if not isinstance(item, dict):
+                continue
+            domain = str(item.get("domain", "")).lower()
+            if domain and "tokopedia.com" not in domain:
+                continue
+            name, value = item.get("name"), item.get("value")
+            if name and value is not None:
+                pairs.append((str(name), str(value)))
+    elif isinstance(parsed, dict):
+        cookies = parsed.get("cookies")
+        if isinstance(cookies, list):
+            for item in cookies:
+                if not isinstance(item, dict):
+                    continue
+                domain = str(item.get("domain", "")).lower()
+                if domain and "tokopedia.com" not in domain:
+                    continue
+                if item.get("name") and item.get("value") is not None:
+                    pairs.append((str(item["name"]), str(item["value"])))
+        else:
+            for name, value in parsed.items():
+                if isinstance(value, (str, int)):
+                    pairs.append((str(name), str(value)))
+    else:
+        # Cookie request-header format: name=value; name2=value2
+        for part in raw.replace("\n", ";").split(";"):
+            if "=" in part:
+                name, value = part.split("=", 1)
+                if name.strip():
+                    pairs.append((name.strip(), value.strip()))
+
+    # Preserve order while removing duplicate names.
+    clean = {}
+    for name, value in pairs:
+        if name and value:
+            clean[name] = value
+    if not clean:
+        raise ValueError("Tidak ditemukan pasangan cookie yang dapat digunakan.")
+    return "; ".join("{}={}".format(k, v) for k, v in clean.items()), len(clean)
+
+
+def probe_cookie_api(cookie_file, product_url, timeout=15):
+    cookie_report = {"status": "NOT_CHECKED", "api_status": "NOT_REQUESTED",
+                     "http_status": "UNKNOWN", "authentication": "UNVERIFIED",
+                     "product_id": None, "note": ""}
+    parsed = parse_product_url(product_url)
+    if not parsed["valid"]:
+        cookie_report.update(status="INVALID_PRODUCT_URL",
+                             note="URL produk Tokopedia tidak valid.")
+        return cookie_report
+
+    try:
+        cookie, count = _cookie_header(cookie_file)
+    except (OSError, UnicodeError, ValueError) as exc:
+        cookie_report.update(status="COOKIE_FILE_ERROR",
+                             note=str(exc))
+        return cookie_report
+
+    variables = {
+        "shopDomain": parsed["shop_slug"],
+        "productKey": parsed["product_slug"],
+        "layoutID": "",
+        "apiVersion": 1
+    }
+    body = json.dumps([{
+        "operationName": "PDPGetLayoutQuery",
+        "variables": variables,
+        "query": QUERY
+    }]).encode("utf-8")
+    headers = {
+        "Content-Type": "application/json",
+        "Accept": "application/json",
+        "Origin": "https://www.tokopedia.com",
+        "Referer": "https://www.tokopedia.com/",
+        "User-Agent": "Mozilla/5.0",
+        "X-Tkpd-Akamai": "pdpGetLayout"
+    }
+    request = urllib.request.Request(API_URL, data=body, headers=headers, method="POST")
+    cookie_sent = False
+    try:
+        request.add_header("Cookie", cookie)
+        cookie_sent = True
+        with urllib.request.urlopen(request, timeout=timeout) as response:
+            status = response.status
+            raw = response.read(2 * 1024 * 1024)
+        try:
+            payload = json.loads(raw.decode("utf-8"))
+        except (ValueError, UnicodeError):
+            cookie_report.update(status="API_RESPONSE_INVALID",
+                                 api_status="RESPONSE_RECEIVED",
+                                 http_status=status,
+                                 note="API merespons, tetapi body bukan JSON yang dikenali.")
+            return cookie_report
+
+        first = payload[0] if isinstance(payload, list) and payload else payload
+        data = first.get("data", {}) if isinstance(first, dict) else {}
+        layout = data.get("pdpGetLayout", {}) if isinstance(data, dict) else {}
+        basic = layout.get("basicInfo", {}) if isinstance(layout, dict) else {}
+        product_id = basic.get("id") if isinstance(basic, dict) else None
+        errors = first.get("errors") if isinstance(first, dict) else None
+
+        cookie_report.update(
+            status="API_OK" if status == 200 else "API_HTTP_ERROR",
+            api_status="PRODUCT_DATA_RECEIVED" if product_id else (
+                "GRAPHQL_ERRORS" if errors else "NO_PRODUCT_DATA"
+            ),
+            http_status=status,
+            product_id=str(product_id) if product_id is not None else None,
+            cookie_entries=count,
+            cookie_sent=cookie_sent,
+            authentication="UNVERIFIED",
+            note=("Product PDP data returned. This does not prove account login."
+                  if product_id else
+                  "API responded but did not return a product ID. Check URL or API response.")
+        )
+        return cookie_report
+    except urllib.error.HTTPError as exc:
+        # Never include response body or request headers in diagnostics.
+        cookie_report.update(status="API_HTTP_ERROR",
+                             api_status="REQUEST_REJECTED",
+                             http_status=exc.code,
+                             cookie_entries=count,
+                             cookie_sent=cookie_sent,
+                             note="Marketplace API menolak request. Nilai cookie tidak ditampilkan.")
+        return cookie_report
+    except (urllib.error.URLError, TimeoutError, OSError) as exc:
+        reason = getattr(exc, "reason", None)
+        label = "TIMEOUT" if isinstance(exc, TimeoutError) or "timed out" in str(reason).lower() else "NETWORK_ERROR"
+        cookie_report.update(status=label,
+                             api_status="NO_RESPONSE",
+                             cookie_entries=count,
+                             cookie_sent=cookie_sent,
+                             note="API tidak dapat dijangkau atau koneksi timeout.")
+        return cookie_report
