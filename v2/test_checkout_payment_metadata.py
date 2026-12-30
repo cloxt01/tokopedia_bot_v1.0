@@ -46,6 +46,14 @@ class CheckoutPaymentMetadataTests(unittest.TestCase):
                                 }]
                             }],
                         }],
+                        "logistic": [{
+                            "unique_id": "2048686-0-1638953-268635881",
+                            "shipping_options": [{
+                                "tts_id": "6956478737705600769",
+                                "is_selected": True,
+                                "insurance": {"is_selected": True, "price": 600},
+                            }],
+                        }],
                         "payment_widget": {
                             "gateway_list": [{
                                 "code": "ALFAMART",
@@ -53,6 +61,7 @@ class CheckoutPaymentMetadataTests(unittest.TestCase):
                                 "sub_name": "",
                                 "is_disabled": False,
                                 "preselect": False,
+                                "validate_promo_param": '{"scrooge_gateway_code":"ALFAMART"}',
                                 "has_payment_plan": False,
                                 "payment_instrument_summary": (
                                     '{"pipoData":"DO_NOT_PERSIST_THIS_SECRET"}'
@@ -84,6 +93,14 @@ class CheckoutPaymentMetadataTests(unittest.TestCase):
         self.assertNotIn("phone", checkout["checkout_address"])
         self.assertNotIn("payment_instrument_summary", checkout["payment_methods"][0])
         self.assertNotIn("DO_NOT_PERSIST_THIS_SECRET", repr(checkout))
+        self.assertEqual(checkout["checkout_request_context"]["orders"][0]["unique_id"],
+                         "2048686-0-1638953-268635881")
+        self.assertEqual(
+            checkout["checkout_request_context"]["orders"][0]["shipping"]["tts_id"],
+            "6956478737705600769",
+        )
+        self.assertEqual(checkout["payment_methods"][0]["validate_promo_param"],
+                         '{"scrooge_gateway_code":"ALFAMART"}')
 
 
 if __name__ == "__main__":
