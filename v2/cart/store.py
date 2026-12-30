@@ -72,6 +72,7 @@ def latest_cart(database_path, product_id):
                 created_at TEXT NOT NULL
             )
         """)
+        connection.commit()
         connection.row_factory = sqlite3.Row
         row = connection.execute("""
             SELECT * FROM cart_records
