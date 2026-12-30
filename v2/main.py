@@ -6,7 +6,7 @@ from session.cookie_manager import inspect_cookie_file
 from session.session_checker import inspect_session
 from session.marketplace_probe import probe_cookie_api
 from product.url_parser import parse_product_url
-from product.catalog import save_product, list_products, get_product, update_product, remove_product
+from product.catalog import save_product, list_products, get_product, update_product, remove_product, apply_product_snapshot
 
 DATA_DIR = Path(__file__).resolve().parent / "data"
 
@@ -162,6 +162,40 @@ def run_product_remove(product_id, confirmed=False):
     print("product_id           : {}".format(product_id))
     return 0
 
+
+
+def run_product_check(cookie_path, product_id):
+    item = get_product(DATA_DIR / "products.sqlite3", product_id)
+    if item is None:
+        print("Produk dengan ID {} tidak ditemukan.".format(product_id))
+        return 2
+    report = probe_cookie_api(cookie_path, item["product_url"])
+    metadata = report.get("product_metadata")
+    show({key: value for key, value in report.items() if key != "product_metadata"},
+         "CATALOG PRODUCT CHECK #{}".format(product_id))
+    if report.get("status") != "API_OK" or not isinstance(metadata, dict) or not metadata.get("product_id"):
+        print("Catalog not updated: PDP response did not contain usable product metadata.")
+        return 2
+    try:
+        updated = apply_product_snapshot(DATA_DIR / "products.sqlite3", product_id, metadata)
+    except (ValueError, KeyError, OSError) as exc:
+        print("CATALOG UPDATE FAILED")
+        print("reason               : {}".format(exc))
+        return 2
+    print("CATALOG SNAPSHOT SAVED")
+    print("product_id           : {}".format(product_id))
+    print("marketplace_id       : {}".format(updated.get("marketplace_product_id")))
+    print("product_name         : {}".format(updated["product_name"]))
+    print("price                : {}".format(updated["price"]))
+    print("currency             : {}".format(updated.get("currency") or "NOT_RETURNED"))
+    print("availability         : {}".format(updated["availability"]))
+    print("stock_value          : {}".format(updated.get("stock_value") or "NOT_RETURNED"))
+    print("source               : {}".format(updated["source"]))
+    print("data_status          : {}".format(updated.get("data_status") or "UNKNOWN"))
+    print("verified_at          : {}".format(updated.get("verified_at") or "NOT_RETURNED"))
+    return 0
+
+
 def menu():
     while True:
         print("\n" + "=" * 42)
@@ -233,6 +267,9 @@ def main():
         default="unknown"
     )
 
+    product_check = sub.add_parser("product-check", help="Check a catalog product against read-only Tokopedia PDP and save its snapshot")
+    product_check.add_argument("product_id", type=int)
+    product_check.add_argument("--file", required=True, help="Local Tokopedia cookie file")
     product_list = sub.add_parser("product-list", help="List products in the local catalog")
     product_show = sub.add_parser("product-show", help="Show one catalog product by local ID")
     product_show.add_argument("product_id", type=int)
@@ -265,6 +302,8 @@ def main():
             args.url, args.name, args.price, args.variant, args.availability
         )
 
+    elif args.command == "product-check":
+        return run_product_check(args.file, args.product_id)
     elif args.command == "product-list":
         return run_product_list()
     elif args.command == "product-show":
