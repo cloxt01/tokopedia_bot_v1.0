@@ -35,7 +35,7 @@ def _cookie_header(path):
             if not isinstance(item, dict):
                 continue
             domain = str(item.get("domain", "")).lower()
-            if domain and "tokopedia.com" not in domain:
+            if domain and domain != "tokopedia.com" and not domain.endswith(".tokopedia.com"):
                 continue
             name, value = item.get("name"), item.get("value")
             if name and value is not None:
