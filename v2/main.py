@@ -18,6 +18,7 @@ from cart.add_to_cart import add_product_to_cart, AddToCartError
 from cart.checkout_page import fetch_cart_info, CheckoutPageError
 from checkout.final_review import evaluate_final_checkout
 from checkout.preflight import evaluate_checkout_preflight
+from checkout.auto_order import evaluate_auto_order_plan
 from cart.store import latest_cart, latest_checkout_cost_snapshot, save_cart, save_checkout_cost_snapshot, update_cart_checkout_snapshot
 
 DATA_DIR = Path(__file__).resolve().parent / "data"
@@ -926,6 +927,48 @@ def run_payment_methods(cookie_path, product_id, address_path=None, select=None)
     return 0
 
 
+
+def run_auto_order_plan(cookie_path, product_id, policy_path):
+    """Build a guarded autonomous order plan; never submits or pays."""
+    database = DATA_DIR / "products.sqlite3"
+    product = get_product(database, product_id)
+    if product is None:
+        print("AUTO-ORDER PLAN BLOCKED")
+        print("reason               : Catalog product {} was not found.".format(product_id))
+        return 2
+    policy, policy_status = load_json_profile(policy_path)
+    if policy_status != "LOADED":
+        print("AUTO-ORDER PLAN BLOCKED")
+        print("policy_file          : {}".format(policy_status))
+        return 2
+    history = get_product_history(database, product_id, limit=1)
+    latest = history[0] if history else None
+    cart = latest_cart(database, product_id)
+    cost = latest_checkout_cost_snapshot(database, product_id)
+    account = check_account_cookie(cookie_path)
+    report = evaluate_auto_order_plan(
+        product, latest, cart, cost, policy, account_report=account
+    )
+    print("AUTONOMOUS ORDER PLAN #{}".format(product_id))
+    print("Product              : {}".format(product.get("product_name")))
+    print("Marketplace ID       : {}".format(product.get("marketplace_product_id") or "UNKNOWN"))
+    print("Cart ID              : {}".format((cart or {}).get("cart_id") or "NOT_AVAILABLE"))
+    print("Quantity             : {}".format(report.get("quantity") or "UNKNOWN"))
+    print("Observed total       : {}".format(report.get("observed_total") or "UNKNOWN"))
+    print("Currency             : {}".format(report.get("currency") or "IDR"))
+    print("")
+    for item in report["checks"]:
+        print("  {:30} {}".format(item["name"], item["status"]))
+        if item["status"] != "PASS":
+            print("    {}".format(item["reason"]))
+    print("")
+    print("AUTO-ORDER PLAN      : {}".format(report["status"]))
+    print("Order submission     : {}".format(report["order_submission"]))
+    print("Payment execution    : {}".format(report["payment_execution"]))
+    print("Note                 : {}".format(report["note"]))
+    return 0 if report["status"] == "READY_FOR_TRANSACTION_AUTHORIZATION" else 2
+
+
 def menu():
     while True:
         print("\n" + "=" * 42)
@@ -1031,6 +1074,10 @@ def main():
     cost_audit.add_argument("--file", required=True, help="Local Tokopedia cookie file")
     cost_audit.add_argument("--address-file", help="Optional fallback AddressProfile.json; checkout-captured address is preferred")
     cost_audit.add_argument("--select", help="Select a currently available payment gateway, e.g. BRIVA; does not place an order")
+    auto_order_plan = sub.add_parser("auto-order-plan", help="Evaluate autonomous order policy; does not submit an order or pay")
+    auto_order_plan.add_argument("product_id", type=int)
+    auto_order_plan.add_argument("--file", required=True, help="Local Tokopedia cookie file")
+    auto_order_plan.add_argument("--policy-file", required=True, help="JSON policy with product/total caps, quantity cap, and evidence freshness")
     final_checkout = sub.add_parser("final-checkout", help="Build a read-only final checkout review; never places an order or pays")
     final_checkout.add_argument("product_id", type=int)
     final_checkout.add_argument("--file", required=True, help="Local Tokopedia cookie file")
@@ -1103,6 +1150,8 @@ def main():
         return run_checkout_cost_audit(args.file, args.product_id, args.address_file, args.select)
     elif args.command == "payment-methods":
         return run_payment_methods(args.file, args.product_id, args.address_file, args.select)
+    elif args.command == "auto-order-plan":
+        return run_auto_order_plan(args.file, args.product_id, args.policy_file)
     elif args.command == "final-checkout":
         return run_final_checkout(args.file, args.product_id, args.address_file, args.select)
     elif args.command == "product-priority":
