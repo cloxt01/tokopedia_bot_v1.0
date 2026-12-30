@@ -2,7 +2,7 @@
 
 The browser is the session holder: cookies and authentication headers are never
 exported or written to capture files. The user performs the checkout-page action
-manually; this command observes update_cart_v2 and checkout and then stops.
+manually; this command observes current and legacy OCC operations and then stops.
 """
 import argparse
 import hashlib
@@ -313,6 +313,7 @@ def capture_checkout(
         print("Browser profile      : {}".format(profile))
         print("Checkout page        : {}".format(page.url))
         print("Login                : Verify in the opened browser.")
+        print("Browser checkout     : {}".format(checkout_validation.get("status")))
         if expected_execution is not None:
             print("Execution ID         : {}".format(expected_execution.get("execution_id")))
             print("Final checkout guard : BLOCK until live browser checkout matches ledger.")
