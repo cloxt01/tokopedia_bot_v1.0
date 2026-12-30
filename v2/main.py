@@ -57,7 +57,7 @@ def run_product_init(url, name, price, variants, availability):
 
 def menu():
     while True:
-        print("\\n" + "=" * 42)
+        print("\n" + "=" * 42)
         print(" TOKOPEDIA BOT V2 - INITIALIZATION CLI")
         print("=" * 42)
         print("[1] System initialization")
