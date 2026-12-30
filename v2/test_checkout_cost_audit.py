@@ -1,6 +1,10 @@
 import unittest
+import tempfile
+import sqlite3
+from pathlib import Path
 
 from checkout.cost_audit import calculate_checkout_cost
+from cart.store import save_checkout_cost_snapshot, latest_checkout_cost_snapshot
 
 
 class CheckoutCostAuditTests(unittest.TestCase):
@@ -62,6 +66,37 @@ class CheckoutCostAuditTests(unittest.TestCase):
         self.assertEqual(result["components"]["aggregate_shipping_discount"]["amount"], 5000)
         self.assertEqual(result["components"]["product_discount_observed"]["amount"], 0)
         self.assertEqual(result["estimated_total"]["amount"], 110000)
+
+    def test_cost_snapshots_are_append_only_and_readable(self):
+        with tempfile.TemporaryDirectory() as directory:
+            database = Path(directory) / "products.sqlite3"
+            checkout = {
+                "cart_id": "cart-1",
+                "product_id": "987654",
+                "checkout_cost_source": {
+                    "unit_price": 50000,
+                    "original_unit_price": 50000,
+                    "quantity": 1,
+                    "shipping_options_selected": [{
+                        "normal_price": 10000, "sale_price": 10000,
+                        "insurance": {"is_selected": False},
+                    }],
+                    "purchase_protection": {"is_selected": False},
+                    "price_components": [{"label": "Biaya Layanan", "final_price": 0}],
+                },
+            }
+            first = save_checkout_cost_snapshot(database, 2, checkout)
+            second = save_checkout_cost_snapshot(database, 2, checkout)
+            latest = latest_checkout_cost_snapshot(database, 2)
+            self.assertNotEqual(first["id"], second["id"])
+            self.assertEqual(second["id"], latest["id"])
+            self.assertEqual("cart-1", latest["cart_id"])
+            self.assertEqual(50000, latest["calculation"]["components"]["product_subtotal"]["amount"])
+            with sqlite3.connect(str(database)) as connection:
+                count = connection.execute(
+                    "SELECT COUNT(*) FROM checkout_cost_snapshots WHERE product_id=2"
+                ).fetchone()[0]
+            self.assertEqual(2, count)
 
     def test_boolean_and_invalid_amounts_are_not_numbers(self):
         result = calculate_checkout_cost({
