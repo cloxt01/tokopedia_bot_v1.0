@@ -28,7 +28,7 @@ class CheckoutCostAuditTests(unittest.TestCase):
         self.assertEqual(result["components"]["product_discount_observed"]["amount"], 40000)
         self.assertEqual(result["components"]["shipping_selected"]["amount"], 15000)
         self.assertEqual(result["components"]["shipping_discount_observed"]["amount"], 5000)
-        self.assertEqual(result["estimated_total"]["amount"], 181000)
+        self.assertEqual(result["estimated_total"]["amount"], 221000)
         self.assertEqual(result["estimate_status"], "COMPLETE")
 
     def test_unselected_shipping_options_are_not_added(self):
@@ -107,6 +107,8 @@ class CheckoutCostAuditTests(unittest.TestCase):
             "price_components": [{"label": "Biaya Layanan", "final_price": 0}],
             "promo_observations": {"total_discount_amount": 5000},
         })
+        self.assertEqual(result["components"]["product_subtotal"]["amount"], 90000)
+        self.assertEqual(result["components"]["product_discount_observed"]["amount"], 10000)
         self.assertEqual(result["components"]["voucher_discount_applied"]["amount"], 0)
         self.assertEqual(result["estimated_total"]["amount"], 90000)
 
