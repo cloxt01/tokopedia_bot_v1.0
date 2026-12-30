@@ -47,18 +47,21 @@ def extract_product_metadata(payload, product_url=None):
         result["sold_label"] = tx_stats.get("itemSoldFmt")
 
     components = layout.get("components", [])
+    result["layout_keys"] = sorted(str(key) for key in layout.keys()) if isinstance(layout, dict) else []
+    result["layout_component_count"] = len(components) if isinstance(components, list) else None
     if isinstance(components, list):
         for component in components:
             if not isinstance(component, dict):
                 continue
             block = component.get("data")
-            if not isinstance(block, dict):
-                continue
             result["component_diagnostics"].append({
                 "component": component.get("name"),
                 "type": component.get("type"),
-                "data_fields": sorted(str(key) for key in block.keys()),
+                "data_type": type(block).__name__,
+                "data_fields": sorted(str(key) for key in block.keys()) if isinstance(block, dict) else [],
             })
+            if not isinstance(block, dict):
+                continue
             # Tokopedia places the actual product title in ProductHighlight data.name.
             block_name = block.get("name")
             if isinstance(block_name, str) and block_name.strip() and not result["product_name"]:
