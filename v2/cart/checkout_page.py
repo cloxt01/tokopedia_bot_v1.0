@@ -114,6 +114,21 @@ def _extract_checkout_cost_source(data, product):
     }
 
 
+def _promo_diagnostics(data):
+    """Allowlisted diagnostic metadata only; never expose codes or user data."""
+    promo = data.get("promo") if isinstance(data.get("promo"), dict) else {}
+    selected = promo.get("selected_voucher_meta")
+    code = promo.get("attempted_promotion_payment_code")
+    flag = promo.get("is_user_selected_voucher")
+    return {
+        "user_selected_voucher": flag if isinstance(flag, bool) else None,
+        "promotion_payment_code_present": bool(code),
+        "selected_voucher_count": len(selected) if isinstance(selected, list) else None,
+        "total_discount_amount": promo.get("total_discount_amount") if type(promo.get("total_discount_amount")) in (int, float) else None,
+        "total_shipping_discount": promo.get("total_shipping_discount") if type(promo.get("total_shipping_discount")) in (int, float) else None,
+    }
+
+
 def _extract_checkout_address(address_group):
     """Keep only fields needed to re-query the same selected checkout address."""
     user = address_group.get("user_address") if isinstance(address_group, dict) else {}
@@ -308,6 +323,7 @@ def extract_cart_info(payload, expected_product_id):
                             "selected_payment_gateway": next((str(method.get("code") or "") for method in _extract_payment_methods(data) if method.get("preselect")), ""),
                             "checkout_request_context": _extract_checkout_request_context(data, item),
                             "checkout_cost_source": _extract_checkout_cost_source(data, item),
+                            "checkout_promo_diagnostics": _promo_diagnostics(data),
                         }
                         required_fields = ("cart_id", "product_id", "quantity", "shop_id", "warehouse_id")
                         if all(record.get(key) not in (None, "") for key in required_fields):
