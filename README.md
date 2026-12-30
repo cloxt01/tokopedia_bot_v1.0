@@ -94,3 +94,38 @@ Jika kamu kesulitan untuk menemukan profilenya, ikuti langkah-langkah berikut :
 
 ## Demo
 ![Demo](./demo.gif)
+
+## V2 CLI — Product Catalog & Priority
+
+The V2 workflow is local-first and read-only against Tokopedia product detail pages (PDP).
+
+```powershell
+# Pull the latest V2 work
+git pull origin feature/v2-readiness
+
+# Rank catalog products (default: top 20)
+python v2/main.py product-priority
+python v2/main.py product-priority --limit 5
+
+# Refresh a catalog item's PDP snapshot
+python v2/main.py product-check 1 --file "C:\\path\\to\\cookie.txt"
+
+# Inspect the catalog
+python v2/main.py product-show 1
+python v2/main.py product-list
+```
+
+### Priority scoring
+
+`product-priority` produces an explainable 0–100 ranking using available PDP signals:
+
+- Rating (25%): normalized from 0–5.
+- Review count (20%): logarithmic scale, capped at 500 reviews.
+- Sold label (20%): parses plain numbers and Indonesian labels such as `rb` / `ribu` / `jt`.
+- Snapshot freshness (20%): decays with snapshot age (72-hour time constant).
+- PDP data completeness (15%): presence of product identity, shop, category, currency, rating, review, sold, and verification fields.
+
+Weights are rebalanced across signals that are actually available. Missing values are excluded, not guessed. Products without usable signals receive score 0. Price is intentionally not scored until a market/competitor benchmark exists; a low price alone does not prove a good opportunity. Priority bands: HIGH (75+), MEDIUM (50–74.99), LOW (below 50).
+
+This ranking is a screening aid, not a guarantee of sales, margin, stock, or product quality. PDP checks remain read-only; no cart, checkout, or purchase action is performed.
+
