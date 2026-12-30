@@ -119,6 +119,8 @@ class Handler(BaseHTTPRequestHandler):
                 p[k] = k in data
             if not 1 <= p["priority"] <= 5:
                 raise ValueError("Prioritas tidak valid")
+            if any(p[k] < 0 for k in ("price", "budget", "balance")) or not p["product"].strip() or not p["variant"].strip():
+                raise ValueError("Data tidak valid")
             if any(x for x in evaluate(p) if "ISO 8601" in x):
                 raise ValueError("Jadwal tidak valid")
             with closing(connect()) as db:
