@@ -675,6 +675,48 @@ def _checkout_address_for_product(database, product_id, address_path=None):
     return None, "NOT_AVAILABLE"
 
 
+def run_checkout_promo_debug(cookie_path, product_id, address_path=None):
+    """Read-only checkout diagnostic. Do not print raw responses or credentials."""
+    database = DATA_DIR / "products.sqlite3"
+    product = get_product(database, product_id)
+    if product is None:
+        print("CHECKOUT PROMO DEBUG FAILED: product not found.")
+        return 2
+    address, _ = _checkout_address_for_product(database, product_id, address_path)
+    if not isinstance(address, dict):
+        print("CHECKOUT PROMO DEBUG FAILED: address unavailable.")
+        return 2
+    if inspect_cookie_file(cookie_path).get("status") != "READY":
+        print("CHECKOUT PROMO DEBUG FAILED: cookie file not ready.")
+        return 2
+    if check_account_cookie(cookie_path).get("authentication") != "VALID":
+        print("CHECKOUT PROMO DEBUG BLOCKED: authentication unverified.")
+        return 2
+    try:
+        checkout = fetch_cart_info(cookie_path, address, product.get("marketplace_product_id"))
+    except (CheckoutPageError, OSError, ValueError):
+        print("CHECKOUT PROMO DEBUG FAILED: checkout lookup failed.")
+        return 2
+    source = checkout.get("checkout_cost_source") or {}
+    promo = checkout.get("checkout_promo_diagnostics") or {}
+    print("CHECKOUT PROMO DEBUG")
+    for key in ("user_selected_voucher", "promotion_payment_code_present",
+                "selected_voucher_count", "total_discount_amount", "total_shipping_discount"):
+        print("{:32} : {}".format(key, promo.get(key, "NOT_RETURNED")))
+    print("PRICE COMPONENTS")
+    for i, component in enumerate(source.get("price_components") or [], 1):
+        if not isinstance(component, dict):
+            continue
+        print("  {}: label={} final={} slashed={}".format(
+            i, str(component.get("label") or "")[:100],
+            component.get("final_price"), component.get("slashed_price")))
+    print("Grand total                      : {}".format(source.get("observed_grand_total")))
+    print("Shipping selected               : {}".format(source.get("shipping_options_selected")))
+    print("Purchase protection             : {}".format(source.get("purchase_protection")))
+    print("Order / payment                 : NOT EXECUTED")
+    return 0
+
+
 def run_checkout_cost_audit(cookie_path, product_id, address_path=None, select=None):
     """Audit checkout costs; optional payment selection updates only checkout widget state."""
     database = DATA_DIR / "products.sqlite3"
@@ -1365,6 +1407,10 @@ def main():
     cart_sync.add_argument("product_id", type=int)
     cart_sync.add_argument("--file", required=True, help="Local Tokopedia cookie file")
     cart_sync.add_argument("--address-file", required=True, help="Path to AddressProfile.json")
+    promo_debug = sub.add_parser("checkout-promo-debug", help="Inspect privacy-safe checkout promotion and cost metadata")
+    promo_debug.add_argument("product_id", type=int)
+    promo_debug.add_argument("--file", required=True)
+    promo_debug.add_argument("--address-file")
     cost_audit = sub.add_parser("checkout-cost-audit", help="Capture a read-only checkout cost snapshot; does not place an order")
     cost_audit.add_argument("product_id", type=int)
     cost_audit.add_argument("--file", required=True, help="Local Tokopedia cookie file")
@@ -1463,6 +1509,8 @@ def main():
                                args.quantity, args.variant_product_id)
     elif args.command == "cart-sync":
         return run_cart_sync(args.file, args.product_id, args.address_file)
+    elif args.command == "checkout-promo-debug":
+        return run_checkout_promo_debug(args.file, args.product_id, args.address_file)
     elif args.command == "checkout-cost-audit":
         return run_checkout_cost_audit(args.file, args.product_id, args.address_file, args.select)
     elif args.command == "payment-methods":
