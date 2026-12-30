@@ -11,6 +11,12 @@ from pathlib import Path
 from product.url_parser import parse_product_url
 
 API_URL = "https://gql.tokopedia.com/graphql/PDPGetLayoutQuery"
+
+
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    """Never forward an account cookie through an HTTP redirect."""
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
 QUERY = """query PDPGetLayoutQuery($shopDomain: String, $productKey: String, $layoutID: String, $apiVersion: Float) {
   pdpGetLayout(shopDomain: $shopDomain, productKey: $productKey, layoutID: $layoutID, apiVersion: $apiVersion) {
     requestID
@@ -114,7 +120,8 @@ def probe_cookie_api(cookie_file, product_url, timeout=15):
     try:
         request.add_header("Cookie", cookie)
         cookie_sent = True
-        with urllib.request.urlopen(request, timeout=timeout) as response:
+        opener = urllib.request.build_opener(_NoRedirect())
+        with opener.open(request, timeout=timeout) as response:
             status = response.status
             raw = response.read(2 * 1024 * 1024)
         try:
