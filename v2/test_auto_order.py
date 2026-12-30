@@ -66,6 +66,36 @@ class AutoOrderPlanTests(unittest.TestCase):
         self.assertIn("voucher_policy", self.evaluate(policy=dict(policy, voucher_strategy="cheapest"),
                       checkout=checkout, cost_snapshot=cost)["blocking_checks"])
 
+    def test_recommended_and_cheapest_require_explicit_request_metadata(self):
+        for strategy in ("recommended", "cheapest"):
+            policy = dict(self.policy, voucher_strategy=strategy)
+            checkout = dict(self.checkout, checkout_request_context={
+                "orders": [{"shipping": {"tts_id": "ship-1"}}],
+                "promo": {"selected_voucher_meta": [{"voucher_id": "v1"}],
+                          "attempted_promotion_payment_code": ""},
+            })
+            result = self.evaluate(policy=policy, checkout=checkout)
+            check = next(item for item in result["checks"] if item["name"] == "voucher_policy")
+            self.assertEqual("PASS", check["status"], strategy)
+
+    def test_empty_null_and_missing_strategy_default_to_none(self):
+        checkout = dict(self.checkout, checkout_request_context={
+            "orders": [{"shipping": {"tts_id": "ship-1"}}],
+            "promo": {"selected_voucher_meta": [], "attempted_promotion_payment_code": ""},
+        })
+        for strategy in (None, "", "   "):
+            policy = dict(self.policy, voucher_strategy=strategy)
+            result = self.evaluate(policy=policy, checkout=checkout)
+            check = next(item for item in result["checks"] if item["name"] == "voucher_policy")
+            self.assertEqual("PASS", check["status"])
+        result = self.evaluate(policy=self.policy, checkout=checkout)
+        check = next(item for item in result["checks"] if item["name"] == "voucher_policy")
+        self.assertEqual("PASS", check["status"])
+
+    def test_unknown_voucher_strategy_is_blocked(self):
+        result = self.evaluate(policy=dict(self.policy, voucher_strategy="aggressive"))
+        self.assertIn("voucher_policy", result["blocking_checks"])
+
     def test_response_selected_vouchers_do_not_pollute_request_context(self):
         data = {
             "promo": {
