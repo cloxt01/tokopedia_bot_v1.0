@@ -32,3 +32,14 @@ Cookie formats supported: Cookie request header, Playwright-style JSON cookie li
 `product-init` remains a manual local catalog utility. Product name, price, variants, and availability are manually entered; they are not fetched or verified by the marketplace API. SQLite file: `v2/data/products.sqlite3`.
 
 No browser automation, anti-bot bypass, checkout, or payment is implemented by this probe. V1 and its checkout code remain unchanged.
+
+
+## Read-only product metadata
+
+The `cookie-api-check` command now requests the PDP product, shop, category, price, stock, and variant fields supported by the repository's existing V1 PDP query shape. V2 normalizes only fields actually returned by the response. Missing values remain `NOT_RETURNED` or `UNKNOWN`; the CLI does not invent a price or stock status.
+
+Example:
+
+    python v2/main.py cookie-api-check --file "C:/path/to/cookie.txt" --url "https://www.tokopedia.com/shop/product"
+
+The metadata report is a timestamped snapshot from `TOKOPEDIA_PDP_READ_ONLY`. It is not a guarantee of future availability or checkout price. Authentication remains `UNVERIFIED`.
