@@ -153,9 +153,21 @@ The command requires:
 - A valid address profile containing `address_id`, `district_id`, `city_id`, `postal_code`, `latitude`, and `longitude`.
 - A fresh PDP session, shop ID, and nearest warehouse returned by the marketplace.
 
-The command checks PDP product identity against the catalog, validates any requested child variant against the PDP response, and only records a cart after the mutation response explicitly reports `success: true` and returns a complete cart identifier. Failed or ambiguous responses do not create a local cart record. Cookie values and address contents are never printed.
+The command checks PDP product identity against the catalog and validates any requested child variant. After sending the Add to Cart mutation, V2 performs a separate read-only `marketplace_checkout_page` request. The checkout response is matched against the requested marketplace product ID; cart ID, actual quantity, shop ID, and warehouse ID are taken from that verified cart row. A mutation message alone is not treated as proof of success.
 
-Successful cart responses are stored in the local SQLite `cart_records` table, including cart ID, marketplace product ID, quantity, shop ID, warehouse ID, notes, response type, account reference, status, and timestamp. Cart history is retained; the newest active record is used by checkout readiness.
+Only checkout-page-verified cart data is written to the local SQLite `cart_records` table. The table records `verification_status=VERIFIED` and `verified_at`; existing rows from the earlier mutation-only implementation are migrated as `UNVERIFIED` and are not used by checkout readiness. The full checkout response is not stored, so address and phone details are not copied into the database.
+
+If the mutation may have been sent but checkout verification fails, do not repeat `add-to-cart` immediately. Check the marketplace cart first or use the read-only sync command below.
+
+To import an item that is already in the marketplace cart without sending another mutation:
+
+```powershell
+python v2/main.py cart-sync 2 `
+  --file "C:/path/to/cookie.txt" `
+  --address-file "C:/path/to/AddressProfile.json"
+```
+
+`cart-sync` reads the checkout page and persists a matching product only; it never calls AddToCart mutation.
 
 ### Checkout Preparation V2 (CLI)
 
