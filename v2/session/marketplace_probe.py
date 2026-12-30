@@ -8,8 +8,12 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
-from product.url_parser import parse_product_url
-from product.metadata import extract_product_metadata
+if __package__ and __package__.startswith("v2."):
+    from ..product.url_parser import parse_product_url
+    from ..product.metadata import extract_product_metadata
+else:
+    from product.url_parser import parse_product_url
+    from product.metadata import extract_product_metadata
 
 API_URL = "https://gql.tokopedia.com/graphql/PDPGetLayoutQuery"
 
