@@ -58,3 +58,15 @@ The local SQLite catalog supports create, list, detail, update, and remove opera
     python v2/main.py product-remove 1
 
 `product-remove` asks for confirmation unless `--yes` is supplied. Product IDs are local SQLite IDs, not Tokopedia product IDs. The catalog database is ignored by Git and remains on the local machine.
+
+ 
+### Refresh a catalog product from PDP
+
+Use `product-check` to fetch the registered product URL with the read-only PDP query and persist the returned snapshot:
+
+    python v2/main.py product-check 1 --file "C:/path/to/cookie.txt"
+    python v2/main.py product-show 1
+
+The command updates product name and price only when returned, stores marketplace ID, shop, category, currency, raw stock display, rating, reviews, sold label, data status, and verification timestamp. It stores the normalized PDP payload as a local snapshot. Availability is mapped to a catalog status only when the PDP parser can establish it; otherwise it remains `unknown`.
+
+Manual catalog edits reset the current PDP snapshot markers so the record does not present old marketplace data as the source of manually changed fields. A failed API request does not modify the catalog. PDP checks are read-only; they do not add to cart or place orders.
