@@ -15,22 +15,22 @@ from urllib.parse import urlsplit
 
 
 GRAPHQL_HOST = "gql.tokopedia.com"
-CAPTURE_OPERATIONS = {"update_cart_v2", "checkout"}
+CAPTURE_OPERATIONS = {"update_cart_v2", "checkout", "update_cart_occ_multi", "one_click_checkout"}
 SENSITIVE_KEY = re.compile(
     r"(cookie|authorization|x-auth|token|signature|pipo|payment_instrument|"
     r"phone|receiver|recipient|geolocation|latitude|longitude|address_name|"
     r"district_id|city_id|province_id|customer_id|postal_code|"
-    r"address_line|postal_code|email|msisdn|customer_name|customer_email)",
+    r"address_line|postal_code|email|msisdn|customer_name|customer_email|"
+    r"payment_parameter|payment_metadata|payload|form_json|form|device_id)",
     re.IGNORECASE,
 )
 SAFE_HEADER_NAMES = {
     "accept", "content-type", "x-device", "x-source", "x-version",
     "x-price-center", "x-tkpd-lite-service", "x-tkpd-akamai",
-    "bd-device-id",
 }
 AUTH_HEADER_NAMES = {
     "cookie", "authorization", "x-auth-hash", "x-auth-signature",
-    "x-auth-timestamp",
+    "x-auth-timestamp", "bd-device-id",
 }
 
 
@@ -185,7 +185,7 @@ def capture_checkout(
         deadline = time.monotonic() + max(1, int(timeout_seconds))
         try:
             while time.monotonic() < deadline:
-                if "checkout" in captured and captured["checkout"].get("response"):
+                if any(captured.get(name, {}).get("response") for name in ("checkout", "one_click_checkout")):
                     break
                 page.wait_for_timeout(250)
         except KeyboardInterrupt:
@@ -205,17 +205,17 @@ def capture_checkout(
         "order_status": "NOT_VERIFIED",
         "payment_execution": "NOT_EXECUTED",
         "note": (
-            "Capture adalah observasi trafik browser. Keberadaan response checkout "
-            "atau transaction_id bukan bukti order telah tercatat."
+            "Capture adalah observasi trafik browser. Keberadaan response checkout/"
+            "one_click_checkout atau transaction_id bukan bukti order telah tercatat."
         ),
     }
     output.write_text(json.dumps(result, ensure_ascii=False, indent=2), encoding="utf-8")
     print("")
     print("Capture file          : {}".format(output))
     print("update_cart_v2        : {}".format("CAPTURED" if "update_cart_v2" in captured else "NOT_SEEN"))
-    print("checkout request      : {}".format("CAPTURED" if "checkout" in captured else "NOT_SEEN"))
+    print("checkout request      : {}".format("CAPTURED" if any(name in captured for name in ("checkout", "one_click_checkout")) else "NOT_SEEN"))
     print("checkout response     : {}".format(
-        "CAPTURED" if captured.get("checkout", {}).get("response") else "NOT_RECEIVED"
+        "CAPTURED" if any(captured.get(name, {}).get("response") for name in ("checkout", "one_click_checkout")) else "NOT_RECEIVED"
     ))
     print("Session credentials  : NOT_EXPORTED")
     print("Payment               : NOT_EXECUTED BY CAPTURE TOOL")
@@ -238,7 +238,7 @@ def main(argv=None):
     except (RuntimeError, ValueError, OSError) as exc:
         print("OCC CAPTURE FAILED: {}".format(str(exc)))
         return 2
-    return 0 if result["operations"].get("checkout", {}).get("response") else 1
+    return 0 if any(result["operations"].get(name, {}).get("response") for name in ("checkout", "one_click_checkout")) else 1
 
 
 if __name__ == "__main__":
