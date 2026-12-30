@@ -14,6 +14,8 @@ from product.stock_checker import evaluate_stock
 from product.priority import rank_products
 from product.variants import inspect_product_variants
 from checkout.preparation import build_readiness, load_json_profile
+from cart.add_to_cart import add_product_to_cart, AddToCartError
+from cart.store import latest_cart
 
 DATA_DIR = Path(__file__).resolve().parent / "data"
 
@@ -444,7 +446,7 @@ def run_stock_check(cookie_path, product_id):
 
 
 
-def run_checkout_ready(cookie_path, product_id, cart_path, address_path):
+def run_checkout_ready(cookie_path, product_id, address_path):
     database = DATA_DIR / "products.sqlite3"
     product = get_product(database, product_id)
     if product is None:
@@ -456,7 +458,8 @@ def run_checkout_ready(cookie_path, product_id, cart_path, address_path):
     latest = history[0] if history else None
     cookie_report = inspect_cookie_file(cookie_path)
     account_report = check_account_cookie(cookie_path)
-    cart, cart_status = load_json_profile(cart_path)
+    cart = latest_cart(database, product_id)
+    cart_status = "LOADED_FROM_DATABASE" if cart else "NOT_CONFIGURED"
     address, address_status = load_json_profile(address_path)
     report = build_readiness(product, latest, cookie_report, account_report, cart, address)
 
@@ -464,7 +467,7 @@ def run_checkout_ready(cookie_path, product_id, cart_path, address_path):
     print("Product              : {}".format(product.get("product_name")))
     print("Marketplace ID       : {}".format(product.get("marketplace_product_id") or "UNKNOWN"))
     print("Latest PDP snapshot  : {}".format((latest or {}).get("captured_at") or "NOT_AVAILABLE"))
-    print("Cart profile file    : {}".format(cart_status))
+    print("Cart database record : {}".format(cart_status))
     print("Address profile file : {}".format(address_status))
     print("Account API status   : {}".format(account_report.get("status") or "UNKNOWN"))
     print("Authentication       : {}".format(account_report.get("authentication") or "UNVERIFIED"))
@@ -477,6 +480,55 @@ def run_checkout_ready(cookie_path, product_id, cart_path, address_path):
     print("Purchase action      : NOT EXECUTED")
     print("Note                 : {}".format(report["note"]))
     return 0 if report["status"] == "READY" else 2
+
+
+
+def run_add_to_cart(cookie_path, product_id, address_path, quantity=1, variant_product_id=None):
+    database = DATA_DIR / "products.sqlite3"
+    product = get_product(database, product_id)
+    if product is None:
+        print("ADD TO CART FAILED")
+        print("reason               : Catalog product {} was not found.".format(product_id))
+        return 2
+    address, address_status = load_json_profile(address_path)
+    if address_status != "LOADED":
+        print("ADD TO CART FAILED")
+        print("address_profile      : {}".format(address_status))
+        return 2
+    cookie_report = inspect_cookie_file(cookie_path)
+    if cookie_report.get("status") != "READY":
+        print("ADD TO CART FAILED")
+        print("cookie_file          : {}".format(cookie_report.get("status")))
+        return 2
+    account = check_account_cookie(cookie_path)
+    if account.get("authentication") != "VALID":
+        print("ADD TO CART BLOCKED")
+        print("authentication      : {}".format(account.get("authentication") or "UNVERIFIED"))
+        print("note                 : Account login must be confirmed before Add to Cart.")
+        return 2
+    try:
+        result = add_product_to_cart(
+            database, product, cookie_path, address, quantity,
+            variant_product_id=variant_product_id
+        )
+    except (AddToCartError, OSError, ValueError) as exc:
+        print("ADD TO CART FAILED")
+        print("reason               : {}".format(str(exc)[:240]))
+        print("Cart database        : NOT UPDATED")
+        return 2
+    cart = result["cart"]
+    print("ADD TO CART RESULT")
+    print("Product              : {}".format(product.get("product_name")))
+    print("Marketplace product  : {}".format(cart.get("product_id")))
+    print("Quantity             : {}".format(cart.get("quantity")))
+    print("Cart ID              : {}".format(cart.get("cart_id")))
+    print("Shop ID              : {}".format(cart.get("shop_id")))
+    print("Warehouse ID         : {}".format(cart.get("warehouse_id")))
+    print("Database record      : {}".format(result.get("record_id")))
+    print("Status               : {}".format(result.get("status")))
+    print("Message              : {}".format(result.get("message")))
+    print("Checkout / payment   : NOT EXECUTED")
+    return 0
 
 
 def menu():
@@ -564,8 +616,13 @@ def main():
     checkout_ready = sub.add_parser("checkout-ready", help="Assess local checkout preparation; does not place an order")
     checkout_ready.add_argument("product_id", type=int)
     checkout_ready.add_argument("--file", required=True, help="Local Tokopedia cookie file")
-    checkout_ready.add_argument("--cart-file", required=True, help="Path to the local cart_details.json profile")
     checkout_ready.add_argument("--address-file", required=True, help="Path to the local AddressProfile.json profile")
+    add_cart = sub.add_parser("add-to-cart", help="Explicitly add a catalog product to the marketplace cart")
+    add_cart.add_argument("product_id", type=int)
+    add_cart.add_argument("--file", required=True, help="Local Tokopedia cookie file")
+    add_cart.add_argument("--address-file", required=True, help="Path to AddressProfile.json")
+    add_cart.add_argument("--quantity", type=int, default=1)
+    add_cart.add_argument("--variant-product-id", help="Verified child product ID from the PDP variant list")
     product_priority = sub.add_parser("product-priority", help="Rank catalog products using explainable PDP signals")
     product_priority.add_argument("--limit", type=int, default=20, help="Maximum ranked products (default: 20)")
     product_variants = sub.add_parser("product-variants", help="Inspect saved PDP variant groups, options, and child products")
@@ -616,7 +673,10 @@ def main():
     elif args.command == "stock-check":
         return run_stock_check(args.file, args.product_id)
     elif args.command == "checkout-ready":
-        return run_checkout_ready(args.file, args.product_id, args.cart_file, args.address_file)
+        return run_checkout_ready(args.file, args.product_id, args.address_file)
+    elif args.command == "add-to-cart":
+        return run_add_to_cart(args.file, args.product_id, args.address_file,
+                               args.quantity, args.variant_product_id)
     elif args.command == "product-priority":
         return run_product_priority(max(0, args.limit))
     elif args.command == "product-variants":
