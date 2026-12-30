@@ -45,7 +45,8 @@ class AutoOrderPlanTests(unittest.TestCase):
 
     def test_none_voucher_policy_requires_no_promotion(self):
         policy = dict(self.policy, voucher_strategy="none")
-        promo = {"is_user_selected_voucher": False,
+        # Captured no-voucher request has the flag true; the empty list is decisive.
+        promo = {"is_user_selected_voucher": True,
                  "attempted_promotion_payment_code": "", "selected_voucher_meta": []}
         checkout = dict(self.checkout, checkout_request_context={
             "orders": [{"shipping": {"tts_id": "ship-1"}}], "promo": promo})
@@ -62,6 +63,40 @@ class AutoOrderPlanTests(unittest.TestCase):
         self.assertNotIn("voucher_policy", self.evaluate(policy=policy, checkout=checkout, cost_snapshot=cost)["blocking_checks"])
         self.assertIn("voucher_policy", self.evaluate(policy=dict(policy, voucher_strategy="cheapest"),
                       checkout=checkout, cost_snapshot=cost)["blocking_checks"])
+
+    def test_true_flag_with_empty_request_metadata_passes(self):
+        policy = dict(self.policy, voucher_strategy="none")
+        checkout = dict(self.checkout, checkout_request_context={
+            "orders": [{"shipping": {"tts_id": "ship-1"}}],
+            "promo": {"is_user_selected_voucher": True,
+                      "attempted_promotion_payment_code": "",
+                      "selected_voucher_meta": []},
+        })
+        result = self.evaluate(policy=policy, checkout=checkout)
+        voucher_check = next(item for item in result["checks"] if item["name"] == "voucher_policy")
+        self.assertEqual("PASS", voucher_check["status"])
+
+    def test_selected_voucher_metadata_blocks_even_when_flag_is_true(self):
+        policy = dict(self.policy, voucher_strategy="none")
+        checkout = dict(self.checkout, checkout_request_context={
+            "orders": [{"shipping": {"tts_id": "ship-1"}}],
+            "promo": {"is_user_selected_voucher": True,
+                      "attempted_promotion_payment_code": "",
+                      "selected_voucher_meta": [{"voucher_id": "voucher-1"}]},
+        })
+        result = self.evaluate(policy=policy, checkout=checkout)
+        self.assertIn("voucher_policy", result["blocking_checks"])
+
+    def test_promotion_payment_code_blocks_with_empty_voucher_list(self):
+        policy = dict(self.policy, voucher_strategy="none")
+        checkout = dict(self.checkout, checkout_request_context={
+            "orders": [{"shipping": {"tts_id": "ship-1"}}],
+            "promo": {"is_user_selected_voucher": True,
+                      "attempted_promotion_payment_code": "PROMO-CODE",
+                      "selected_voucher_meta": []},
+        })
+        result = self.evaluate(policy=policy, checkout=checkout)
+        self.assertIn("voucher_policy", result["blocking_checks"])
 
     def test_ready_plan_never_submits_order_or_payment(self):
         result = self.evaluate()
