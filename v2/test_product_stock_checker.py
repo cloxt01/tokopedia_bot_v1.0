@@ -12,6 +12,10 @@ class StockCheckerTests(unittest.TestCase):
         result = evaluate_stock(None, {"stock_value": None, "availability": "unknown"})
         self.assertEqual(result["status"], "DATA_UNAVAILABLE")
 
+    def test_existing_snapshot_without_stock_starts_stock_baseline(self):
+        result = evaluate_stock({"stock_value": None}, {"stock_value": "6"})
+        self.assertEqual(result["status"], "BASELINE_SAVED")
+
     def test_product_stock_decrease(self):
         result = evaluate_stock({"stock_value": "8"}, {"stock_value": "3"})
         self.assertEqual(result["changes"][0]["event"], "STOCK_DOWN")
