@@ -966,6 +966,12 @@ def run_auto_order_plan(cookie_path, product_id, policy_path, address_path=None)
         print("expected product      : {}".format(expected_id or "NOT_SET"))
         print("returned product      : {}".format(actual_id or "NOT_RETURNED"))
         return 2
+    fresh_price = metadata.get("price") if isinstance(metadata, dict) else None
+    if isinstance(fresh_price, bool) or not isinstance(fresh_price, (int, float)) or fresh_price <= 0:
+        print("AUTO-ORDER PLAN BLOCKED")
+        print("PDP price             : NOT_VERIFIED")
+        print("reason                : A fresh numeric PDP price is required; stale catalog price is not accepted.")
+        return 2
     try:
         apply_product_snapshot(database, product_id, metadata)
     except (ValueError, KeyError, OSError) as exc:
