@@ -516,6 +516,7 @@ def run_add_to_cart(cookie_path, product_id, address_path, quantity=1, variant_p
         print("ADD TO CART FAILED")
         print("reason               : {}".format(str(exc)[:240]))
         print("Cart database        : NOT UPDATED")
+        print("Safety               : Jika mutation sudah terkirim, cek cart-sync sebelum add-to-cart ulang.")
         return 2
     cart = result["cart"]
     print("ADD TO CART V2")
