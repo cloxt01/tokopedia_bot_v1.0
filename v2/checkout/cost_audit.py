@@ -113,6 +113,10 @@ def calculate_checkout_cost(source):
     if service_components:
         service_fee = sum(service_components)
 
+    selected_gateway = source.get("selected_payment_gateway")
+    selected_gateway = selected_gateway if isinstance(selected_gateway, dict) else None
+    gateway_fee = _amount(selected_gateway.get("fee")) if selected_gateway else None
+
     components = {
         "product_subtotal": _observed(subtotal),
         "product_discount_observed": _observed(product_discount),
@@ -121,7 +125,7 @@ def calculate_checkout_cost(source):
         "shipping_insurance": _observed(insurance_total if insurance_complete and shipping_available else None),
         "purchase_protection": _observed(protection_fee),
         "service_fee": _observed(service_fee),
-        "payment_gateway_fee": _observed(None),
+        "payment_gateway_fee": _observed(gateway_fee),
         "observed_grand_total": _observed(source.get("observed_grand_total")),
         "aggregate_voucher_discount": _observed(
             (source.get("promo_observations") or {}).get("total_discount_amount")
@@ -133,8 +137,10 @@ def calculate_checkout_cost(source):
         ),
     }
 
-    required = ("product_subtotal", "shipping_selected", "shipping_insurance",
-                "purchase_protection", "service_fee")
+    required = ["product_subtotal", "shipping_selected", "shipping_insurance",
+                "purchase_protection", "service_fee"]
+    if selected_gateway:
+        required.append("payment_gateway_fee")
     missing = [name for name in required if components[name]["amount"] is None]
     estimated_total = None
     if not missing:
@@ -145,6 +151,7 @@ def calculate_checkout_cost(source):
             + components["shipping_insurance"]["amount"]
             + components["purchase_protection"]["amount"]
             + components["service_fee"]["amount"]
+            + (components["payment_gateway_fee"]["amount"] or 0)
         )
     return {
         "currency": source.get("currency") or "IDR",
@@ -153,6 +160,10 @@ def calculate_checkout_cost(source):
         "estimate_status": "COMPLETE" if not missing else "PARTIAL",
         "missing_components": missing,
         "discount_policy": "Aggregate voucher totals are observations only; not subtracted to prevent overlap.",
-        "payment_policy": "Payment gateway fee excluded because selected payment method is not verified.",
+        "payment_policy": (
+            "Selected gateway and fee are included from checkout response."
+            if selected_gateway and gateway_fee is not None
+            else "Payment gateway fee excluded because no verified selected gateway fee is available."
+        ),
         "grand_total_policy": "API grand_total is stored as an observation, not treated as a payable final amount.",
     }
