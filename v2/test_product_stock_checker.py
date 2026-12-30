@@ -49,6 +49,14 @@ class StockCheckerTests(unittest.TestCase):
         self.assertEqual(result["changes"][0]["identity"], "child-1")
         self.assertEqual(result["changes"][0]["event"], "OUT_OF_STOCK")
 
+    def test_variant_option_stock_without_child_records(self):
+        previous = {"metadata_json": {"variants": [{"name": "Warna", "identifier": "color",
+            "options": [{"value": "Hitam", "stock": "2"}]}]}}
+        current = {"metadata_json": {"variants": [{"name": "Warna", "identifier": "color",
+            "options": [{"value": "Hitam", "stock": "0"}]}]}}
+        result = evaluate_stock(previous, current)
+        self.assertEqual(result["changes"][0]["event"], "OUT_OF_STOCK")
+
     def test_variant_stock_increase(self):
         previous = {"metadata_json": {"variant_children": [
             {"product_id": "child-1", "stock": {"stock": "2"}}
