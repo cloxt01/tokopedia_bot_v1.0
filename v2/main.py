@@ -1,4 +1,4 @@
-"""V2 CLI entry point. Local-only; product facts are recorded manually."""
+"""V2 CLI entry point for local product management and read-only PDP checks."""
 import argparse
 from pathlib import Path
 from core.environment import check_environment
