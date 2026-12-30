@@ -16,6 +16,7 @@ from product.variants import inspect_product_variants
 from checkout.preparation import build_readiness, load_json_profile
 from cart.add_to_cart import add_product_to_cart, AddToCartError
 from cart.checkout_page import fetch_cart_info, CheckoutPageError
+from checkout.final_review import evaluate_final_checkout
 from cart.store import latest_cart, save_cart, save_checkout_cost_snapshot, update_cart_checkout_snapshot
 
 DATA_DIR = Path(__file__).resolve().parent / "data"
@@ -697,6 +698,93 @@ def run_checkout_cost_audit(cookie_path, product_id, address_path=None, select=N
     return 0
 
 
+
+def run_final_checkout(cookie_path, product_id, address_path=None, select=None):
+    """Build a final, read-only checkout review; never submits an order or payment."""
+    database = DATA_DIR / "products.sqlite3"
+    product = get_product(database, product_id)
+    if product is None:
+        print("FINAL CHECKOUT FAILED")
+        print("reason               : Catalog product {} was not found.".format(product_id))
+        return 2
+    address, address_source = _checkout_address_for_product(database, product_id, address_path)
+    if not isinstance(address, dict):
+        print("FINAL CHECKOUT FAILED")
+        print("address              : NOT_AVAILABLE")
+        return 2
+    cookie_report = inspect_cookie_file(cookie_path)
+    if cookie_report.get("status") != "READY":
+        print("FINAL CHECKOUT FAILED")
+        print("cookie_file          : {}".format(cookie_report.get("status")))
+        return 2
+    account = check_account_cookie(cookie_path)
+    if account.get("authentication") != "VALID":
+        print("FINAL CHECKOUT BLOCKED")
+        print("authentication      : {}".format(account.get("authentication") or "UNVERIFIED"))
+        return 2
+    try:
+        checkout = fetch_cart_info(cookie_path, address, product.get("marketplace_product_id"))
+        if select:
+            requested = str(select).strip().upper()
+            method = next((item for item in checkout.get("payment_methods") or []
+                           if str(item.get("code") or "").upper() == requested), None)
+            if method is None:
+                raise CheckoutPageError("Gateway {} tidak tersedia pada checkout saat ini.".format(requested))
+            if method.get("is_disabled"):
+                raise CheckoutPageError("Gateway {} sedang dinonaktifkan.".format(requested))
+            checkout = fetch_cart_info(
+                cookie_path, address, product.get("marketplace_product_id"),
+                selected_payment_method=method,
+                checkout_request_context=checkout.get("checkout_request_context"),
+            )
+            returned = str(checkout.get("selected_payment_gateway") or "").upper()
+            if returned != requested:
+                raise CheckoutPageError(
+                    "Pemilihan gateway belum terverifikasi; requested={} returned={}.".format(
+                        requested, returned or "NOT_CONFIRMED"
+                    )
+                )
+        update_cart_checkout_snapshot(database, product["id"], checkout)
+        saved = save_checkout_cost_snapshot(database, product["id"], checkout)
+    except (CheckoutPageError, OSError, ValueError) as exc:
+        print("FINAL CHECKOUT FAILED")
+        print("reason               : {}".format(str(exc)[:240]))
+        print("Order / payment      : NOT EXECUTED")
+        return 2
+
+    result = saved["calculation"]
+    review = evaluate_final_checkout(checkout, result)
+    components = result.get("components") or {}
+    print("FINAL CHECKOUT REVIEW")
+    print("Product              : {}".format(product.get("product_name")))
+    print("Cart ID              : {}".format(checkout.get("cart_id") or "NOT_RETURNED"))
+    print("Quantity             : {}".format(checkout.get("quantity") or "NOT_RETURNED"))
+    print("Address source       : {}".format(address_source))
+    print("Address label        : {}".format(address.get("address_name") or "SAVED CHECKOUT ADDRESS"))
+    print("Payment gateway      : {}".format(checkout.get("selected_payment_gateway") or "NOT_SELECTED"))
+    print("Snapshot ID          : {}".format(saved["id"]))
+    print("Product subtotal     : {}".format(components.get("product_subtotal", {}).get("amount")))
+    print("Shipping selected    : {}".format(components.get("shipping_selected", {}).get("amount")))
+    print("Shipping insurance   : {}".format(components.get("shipping_insurance", {}).get("amount")))
+    print("Purchase protection  : {}".format(components.get("purchase_protection", {}).get("amount")))
+    print("Service fee          : {}".format(components.get("service_fee", {}).get("amount")))
+    print("Gateway fee          : {}".format(components.get("payment_gateway_fee", {}).get("amount")))
+    print("Observed total       : {}".format(components.get("observed_grand_total", {}).get("amount")))
+    print("Estimated total      : {}".format(result.get("estimated_total", {}).get("amount")))
+    print("Reconciliation delta : {}".format(review.get("reconciliation_delta")))
+    print("Estimate status      : {}".format(result.get("estimate_status")))
+    print("Missing components   : {}".format(", ".join(result.get("missing_components") or []) or "NONE"))
+    print("Checks:")
+    for item in review["checks"]:
+        print("  - {:24} {}".format(item["name"], item["status"]))
+    print("FINAL REVIEW STATUS  : {}".format(review["status"]))
+    if review.get("note"):
+        print("Note                 : {}".format(review["note"]))
+    print("Cart mutation        : NOT EXECUTED")
+    print("Order / payment      : NOT EXECUTED")
+    return 0 if review["status"] == "READY_FOR_MANUAL_REVIEW" else 2
+
+
 def run_payment_methods(cookie_path, product_id, address_path=None, select=None):
     """List payment gateways or select one in checkout without placing an order."""
     database = DATA_DIR / "products.sqlite3"
@@ -882,6 +970,11 @@ def main():
     cost_audit.add_argument("--file", required=True, help="Local Tokopedia cookie file")
     cost_audit.add_argument("--address-file", help="Optional fallback AddressProfile.json; checkout-captured address is preferred")
     cost_audit.add_argument("--select", help="Select a currently available payment gateway, e.g. BRIVA; does not place an order")
+    final_checkout = sub.add_parser("final-checkout", help="Build a read-only final checkout review; never places an order or pays")
+    final_checkout.add_argument("product_id", type=int)
+    final_checkout.add_argument("--file", required=True, help="Local Tokopedia cookie file")
+    final_checkout.add_argument("--address-file", help="Optional fallback AddressProfile.json")
+    final_checkout.add_argument("--select", help="Select and verify an available payment gateway before review")
     payment_methods = sub.add_parser("payment-methods", help="List live checkout payment gateways and fees without selecting or paying")
     payment_methods.add_argument("product_id", type=int)
     payment_methods.add_argument("--file", required=True, help="Local Tokopedia cookie file")
@@ -947,6 +1040,8 @@ def main():
         return run_checkout_cost_audit(args.file, args.product_id, args.address_file, args.select)
     elif args.command == "payment-methods":
         return run_payment_methods(args.file, args.product_id, args.address_file, args.select)
+    elif args.command == "final-checkout":
+        return run_final_checkout(args.file, args.product_id, args.address_file, args.select)
     elif args.command == "product-priority":
         return run_product_priority(max(0, args.limit))
     elif args.command == "product-variants":
