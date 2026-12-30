@@ -1,35 +1,38 @@
 # V2 CLI - Inisialisasi awal
 
-Tahap ini menyiapkan pemeriksaan lokal sebelum Product Manager. Pemeriksaan bersifat lokal; detail produk pada katalog harus dimasukkan secara manual.
+## Urutan pemeriksaan
 
-## Jalankan dari root repository
+1. Runtime lokal.
+2. Format dan keterbacaan cookie file.
+3. Read-only API probe ke Tokopedia PDP GraphQL.
+4. Setelah pemeriksaan konektivitas, lanjutkan ke product metadata dan variant inspection.
+
+Jalankan dari root repository:
 
     python v2/main.py
     python v2/main.py init
     python v2/main.py cookie-check --file "C:/path/to/cookie.txt"
     python v2/main.py session-check --file "C:/path/to/cookie.txt"
-    python v2/main.py product-url "https://www.tokopedia.com/nama-toko/nama-produk"
-    python v2/main.py product-init "https://www.tokopedia.com/nama-toko/nama-produk" --name "Nama produk" --price 125000 --variant "Hitam" --variant "Biru" --availability unknown
+    python v2/main.py cookie-api-check --file "C:/path/to/cookie.txt" --url "https://www.tokopedia.com/shop/product"
     python -m unittest discover -s v2 -p "test_*.py"
 
-Atau set path cookie di PowerShell:
+## Apa yang dilakukan cookie-api-check?
 
-    $env:TOKOPEDIA_COOKIE_FILE="C:\path\to\cookie.txt"
-    python v2/main.py cookie-check
+- Membaca cookie secara lokal, tidak menampilkan nilai cookie.
+- Mengirim cookie hanya ke host API Tokopedia `gql.tokopedia.com`.
+- Mengirim satu query GraphQL read-only `PDPGetLayoutQuery` berdasarkan slug toko dan produk.
+- Mencatat status HTTP, status API, dan product ID jika dikembalikan.
+- Timeout default 15 detik.
+- Tidak melakukan mutation add-to-cart, checkout, atau pembayaran.
 
-## Katalog produk lokal
+**Batas verifikasi autentikasi:** PDP product data dapat bersifat publik. Karena itu, API_OK atau PRODUCT_DATA_RECEIVED bukan bukti bahwa cookie mewakili akun yang login. Kolom authentication sengaja tetap UNVERIFIED. Kita memerlukan endpoint identitas akun yang terdokumentasi/terverifikasi untuk menyatakan AUTHENTICATED.
 
-- Nama dan harga wajib diberikan secara manual.
-- Varian dapat ditambahkan dengan mengulang opsi --variant.
-- Availability hanya catatan manual: unknown, in_stock, atau out_of_stock.
-- Database SQLite dibuat di v2/data/products.sqlite3.
-- URL yang sama memperbarui catatan produk tersebut.
-- Data diberi source MANUAL. Sistem tidak mengklaim bahwa harga, varian, atau stok telah diverifikasi oleh Tokopedia.
+Cookie formats: Cookie request header, Playwright JSON list, dan JSON object dengan properti cookies. Cookie dari JSON hanya diteruskan bila domain tepat `tokopedia.com` atau subdomainnya.
 
-## Batas pemeriksaan
+Jangan pernah mengirim cookie ke chat, menaruhnya di Git, atau menampilkan nilainya dalam log. Jika cookie pernah terekspos, cabut sesi tersebut dan buat cookie baru secara lokal.
 
-- Cookie hanya diperiksa secara lokal; nilai cookie tidak dicetak.
-- Pemeriksaan lokal tidak dapat membuktikan sesi remote masih login. Status sesi UNVERIFIED; verifikasi login dilakukan manual di website atau aplikasi resmi.
-- Product URL parser hanya memvalidasi host dan memisahkan slug toko/produk.
-- Tidak ada request marketplace, browser automation, bypass proteksi, checkout, scheduler, atau notifikasi pada tahap ini.
-- Jangan commit cookie, profil browser, token, atau data akun ke Git.
+## Batas ruang lingkup
+
+- Tidak ada browser automation atau bypass proteksi marketplace.
+- Tidak ada add-to-cart, checkout, pembayaran, scheduler, atau notifikasi.
+- Branch `main` / V1 tidak diubah.
