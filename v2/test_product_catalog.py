@@ -121,5 +121,25 @@ class ProductCatalogTests(unittest.TestCase):
             apply_product_snapshot(self.db, self.saved["product_id"], {"price": 1})
 
 
+    def test_manual_update_clears_previous_pdp_snapshot(self):
+        from product.catalog import apply_product_snapshot
+
+        apply_product_snapshot(self.db, self.saved["product_id"], {
+            "product_id": "3700400211",
+            "product_name": "PDP Name",
+            "price": 22000,
+            "currency": "IDR",
+            "availability": "UNKNOWN",
+            "data_status": "METADATA_RECEIVED",
+        })
+        updated = update_product(
+            self.db, self.saved["product_id"], name="Manual Override"
+        )
+        self.assertEqual(updated["source"], "MANUAL")
+        self.assertIsNone(updated["marketplace_product_id"])
+        self.assertIsNone(updated["pdp_snapshot_json"])
+        self.assertEqual(updated["data_status"], "MANUALLY_RECORDED")
+
+
 if __name__ == "__main__":
     unittest.main()
