@@ -121,6 +121,29 @@ class ProductCatalogTests(unittest.TestCase):
             apply_product_snapshot(self.db, self.saved["product_id"], {"price": 1})
 
 
+    def test_pdp_checks_append_history_and_preserve_previous_price(self):
+        from product.catalog import apply_product_snapshot, get_product_history
+
+        product_id = self.saved["product_id"]
+        first = {
+            "product_id": "3700400211", "product_name": "Produk Uji",
+            "price": 22000, "currency": "IDR", "rating": 5,
+            "review_count": 53, "sold_label": "148",
+            "availability": "UNKNOWN", "data_status": "METADATA_RECEIVED",
+            "verified_at": "2026-12-30T10:00:00+00:00",
+        }
+        second = dict(first, price=25000, review_count=54,
+                      verified_at="2026-12-30T11:00:00+00:00")
+        apply_product_snapshot(self.db, product_id, first)
+        apply_product_snapshot(self.db, product_id, second)
+
+        history = get_product_history(self.db, product_id)
+        self.assertEqual(len(history), 2)
+        self.assertEqual(history[0]["price"], 25000)
+        self.assertEqual(history[1]["price"], 22000)
+        self.assertEqual(history[0]["review_count"], 54)
+        self.assertEqual(history[1]["review_count"], 53)
+
     def test_manual_update_clears_previous_pdp_snapshot(self):
         from product.catalog import apply_product_snapshot
 
