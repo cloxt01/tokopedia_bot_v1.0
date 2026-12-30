@@ -1,0 +1,10 @@
+{
+  "product": "Produk contoh",
+  "variant": "Standar",
+  "price": 100000,
+  "budget": 120000,
+  "balance": 150000,
+  "address_ready": true,
+  "payment_ready": true,
+  "schedule": "2027-01-01T12:00:00+07:00"
+}
