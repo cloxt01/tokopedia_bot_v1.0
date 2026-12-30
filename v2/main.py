@@ -517,17 +517,26 @@ def run_add_to_cart(cookie_path, product_id, address_path, quantity=1, variant_p
         print("Cart database        : NOT UPDATED")
         return 2
     cart = result["cart"]
-    print("ADD TO CART RESULT")
-    print("Product              : {}".format(product.get("product_name")))
-    print("Marketplace product  : {}".format(cart.get("product_id")))
-    print("Quantity             : {}".format(cart.get("quantity")))
-    print("Cart ID              : {}".format(cart.get("cart_id")))
-    print("Shop ID              : {}".format(cart.get("shop_id")))
-    print("Warehouse ID         : {}".format(cart.get("warehouse_id")))
-    print("Database record      : {}".format(result.get("record_id")))
-    print("Status               : {}".format(result.get("status")))
-    print("Message              : {}".format(result.get("message")))
-    print("Checkout / payment   : NOT EXECUTED")
+    print("ADD TO CART V2")
+    print("[1/3] ADD TO CART")
+    print("      Mutation             : REQUEST SENT")
+    print("[2/3] GET CART INFO")
+    print("      Checkout Page        : VERIFIED")
+    print("      Cart ID              : {}".format(cart.get("cart_id")))
+    print("      Marketplace Product  : {}".format(cart.get("product_id")))
+    print("      Product              : {}".format(product.get("product_name")))
+    print("      Quantity             : {}".format(cart.get("quantity")))
+    print("      Shop ID              : {}".format(cart.get("shop_id")))
+    print("      Warehouse ID         : {}".format(cart.get("warehouse_id")))
+    checkout = result.get("checkout") or {}
+    print("      Variant              : {}".format(checkout.get("variant_description") or "NOT_RETURNED"))
+    print("[3/3] SAVE CART")
+    print("      Database             : SUCCESS")
+    print("      Record ID            : {}".format(result.get("record_id")))
+    print("      Verified At          : {}".format(result.get("verified_at")))
+    print("      Verification         : {}".format(result.get("verification_status")))
+    print("FINAL STATUS              : {}".format(result.get("status")))
+    print("Checkout / payment        : NOT EXECUTED")
     return 0
 
 
