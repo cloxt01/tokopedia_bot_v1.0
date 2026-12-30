@@ -5,7 +5,10 @@ import urllib.error
 import urllib.request
 from datetime import datetime
 
-from session.marketplace_probe import _NoRedirect, _cookie_header
+if __package__ and __package__.startswith("v2."):
+    from ..session.marketplace_probe import _NoRedirect, _cookie_header
+else:
+    from session.marketplace_probe import _NoRedirect, _cookie_header
 
 API_URL = "https://gql.tokopedia.com/graphql/marketplace_checkout_page"
 
@@ -161,8 +164,9 @@ def _extract_payment_methods(data):
     for gateway in widget.get("gateway_list") or []:
         if not isinstance(gateway, dict):
             continue
+        raw_fees = gateway.get("fee_details")
         fees = []
-        for fee in gateway.get("fee_details") or []:
+        for fee in raw_fees if isinstance(raw_fees, list) else []:
             if not isinstance(fee, dict):
                 continue
             fees.append({
@@ -198,7 +202,7 @@ def _extract_payment_methods(data):
             "preselect": gateway.get("preselect") is True,
             "has_payment_plan": gateway.get("has_payment_plan") is True,
             "validate_promo_param": str(gateway.get("validate_promo_param") or ""),
-            "fee_details": fees,
+            "fee_details": fees if isinstance(raw_fees, list) and len(fees) == len(raw_fees) else None,
             "installment_options": plans,
         })
     return methods
