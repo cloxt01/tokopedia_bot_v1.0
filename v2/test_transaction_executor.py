@@ -29,6 +29,13 @@ class TransactionExecutorTests(unittest.TestCase):
         self.assertFalse(second["created"])
         self.assertEqual("PREPARED", second["status"])
 
+    def test_changed_checkout_for_same_active_cart_is_blocked(self):
+        first = self.ledger.prepare(self.summary)
+        changed = dict(self.summary, total=90500)
+        with self.assertRaises(ExecutionError):
+            self.ledger.prepare(changed)
+        self.assertEqual("PREPARED", self.ledger.get(first["execution_id"])["status"])
+
     def test_identity_changes_when_total_or_shipping_changes(self):
         _, first = build_execution_identity(self.summary)
         changed = dict(self.summary, total=90500)
